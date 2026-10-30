@@ -22,9 +22,10 @@ never moves them; re-encoding at another rate or channel count does (`ipsdoc lip
   The message files are read in each language's code page. German and Russian bracketed noises (`(hick)`, `(вздыхает)`)
   are noises the actor makes, other brackets directions. A drawn-out word ("Нууу") is read as its word ("Ну"); Russian
   emphasis in capitals ("ВСЕ") is read as a word, abbreviations ("НКР", "США") spelled out.
-- **Speech the text lacks** (a laugh, a stutter, a drawn-out vowel) is shaped from the sound: before the text's first
-  word or after its last, and inside a pause the alignment places when the voice goes on there. A word that runs on into
-  a pause keeps its shape until the voice stops. A breath, loud but hiss, keeps the mouth at rest.
+- **Speech the text lacks** (an ad-lib, a laugh, a drawn-out vowel) is shaped from the sound before the text's first
+  word or after its last; between its words, where the alignment places a pause, when a voice holds there for 0.15 s or
+  more. A word that runs on into a pause keeps its shape until the voice stops. A breath, loud but hiss, keeps the mouth
+  at rest; so does a voice too short or too breathy to tell from one (a quick laugh, a stutter).
 - **Without text**, the same model picks the likeliest run of sounds from the sound alone. It does so too, and says so,
   when the text has more sounds than its speech has room for.
 

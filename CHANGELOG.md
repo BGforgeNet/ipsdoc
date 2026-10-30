@@ -2,12 +2,12 @@
 
 ## Unreleased
 
-- `lip`: speech the text lacks inside a line (a laugh, a stutter, a drawn-out vowel) moves the mouth; a breath does not.
-  A word that runs on into a pause keeps its shape.
+- `lip`: a voice held 0.15 s or more in a pause between the text's words (a drawn-out vowel, a word the text lacks)
+  moves the mouth; a breath does not. A word that runs on into a pause keeps its shape.
 - `lip --msg` takes several files and directories; the first naming a sound gives its line, so transcripts override the
   dialog.
-- Russian: bracketed noises (`(вздыхает)`), emphasis in capitals and `$` amounts read as said. Drawn-out words ("Нууу")
-  in every translation.
+- Russian: bracketed noises (`(вздыхает)`) are noises, emphasis in capitals is read as a word, abbreviations are spelled
+  out, `$` amounts are read in dollars. Drawn-out words ("Нууу") in every translation.
 
 ## 0.3.0
 

@@ -332,17 +332,23 @@ impl Espeak {
 
 /// Russian abbreviations written in capitals that hold a vowel and are still spelled out, from the Unofficial Patch's
 /// Russian dialog: its other all-capital words with a vowel are emphasis (`ВСЕ`, `НИХ`), which eSpeak would spell.
-const RUSSIAN_ABBREVIATIONS: &[&str] = &["ВРЭ", "ООН", "ОЗУ", "США", "ЭМИ", "ЭЭГ"];
+const RUSSIAN_ABBREVIATIONS: &[&str] = &["ВРЭ", "ОЗУ", "США", "ЭМИ", "ЭЭГ"];
+
+/// The vowel letters of the translations' alphabets, lower case.
+const VOWELS: &str = "aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿąęőűаеёиоуыэюя";
 
 /// `text` as runs for eSpeak to read, each `true` when it is a drawn-out word ("Нууу", "ГОРАААЗДО"): such a word is
-/// read on its own, its runs of three or more of a letter collapsed to one. The other words are read together, as
-/// [`respell`] writes them.
+/// read on its own, its runs of three or more of a letter collapsed to one, unless that leaves no vowel ("Ммм", a
+/// hum: "М" alone is read as the letter's name). The other words are read together, as [`respell`] writes them.
 fn pieces(language: Language, text: &str) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::new();
     for written in text.split_whitespace() {
         let collapsed = collapse(written);
         let drawn = collapsed.chars().count() < written.chars().count();
-        let w = respell(language, &collapsed);
+        let vowel = collapsed
+            .chars()
+            .any(|c| VOWELS.contains(c.to_lowercase().next().unwrap_or(c)));
+        let w = respell(language, if vowel { &collapsed } else { written });
         match out.last_mut() {
             Some((run, false)) if !drawn => {
                 run.push(' ');
@@ -370,7 +376,8 @@ fn collapse(written: &str) -> String {
 }
 
 /// A word as eSpeak should read it. In Russian, an all-capital word with a vowel is emphasis and goes to lower case
-/// (eSpeak spells capitals out), unless it is one of [`RUSSIAN_ABBREVIATIONS`]; `$500` is `500 долларов`, as said.
+/// (eSpeak spells short capitals out), unless it is one of [`RUSSIAN_ABBREVIATIONS`]; those and the capitals with no
+/// vowel (`НКР`) are spelled letter by letter, as eSpeak reads them only in some places; `$21` is `21 доллар`, as said.
 fn respell(language: Language, w: &str) -> String {
     if language != Language::Russian {
         return w.to_owned();
@@ -378,18 +385,81 @@ fn respell(language: Language, w: &str) -> String {
     if let Some(rest) = w.strip_prefix('$') {
         let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
         if digits > 0 {
-            return format!("{} долларов{}", &rest[..digits], &rest[digits..]);
+            let n = &rest[..digits];
+            let (last, tens) = (
+                n.as_bytes()[digits - 1],
+                (digits >= 2).then(|| n.as_bytes()[digits - 2]),
+            );
+            let word = match (last, tens) {
+                (_, Some(b'1')) => "долларов",
+                (b'1', _) => "доллар",
+                (b'2'..=b'4', _) => "доллара",
+                _ => "долларов",
+            };
+            return format!("{n} {word}{}", &rest[digits..]);
         }
     }
     let letters: String = w.chars().filter(|c| c.is_alphabetic()).collect();
     let capitals = letters.chars().count() >= 2 && letters.chars().all(char::is_uppercase);
-    let vowel = letters.chars().any(|c| "АЕЁИОУЫЭЮЯ".contains(c));
-    if capitals && vowel && !RUSSIAN_ABBREVIATIONS.contains(&letters.as_str()) {
-        w.to_lowercase()
-    } else {
-        w.to_owned()
+    if !capitals {
+        return w.to_owned();
     }
+    let vowel = letters.chars().any(|c| "АЕЁИОУЫЭЮЯ".contains(c));
+    if vowel && !RUSSIAN_ABBREVIATIONS.contains(&letters.as_str()) {
+        return w.to_lowercase();
+    }
+    // Each capital by its name, the punctuation around the word kept. A lone letter will not do: "к", "в", "с" are
+    // prepositions, read as one consonant.
+    let start = w.find(char::is_alphabetic).unwrap_or(0);
+    let end = w
+        .rfind(char::is_alphabetic)
+        .map_or(w.len(), |i| i + w[i..].chars().next().map_or(0, char::len_utf8));
+    let spelled: Vec<String> = w[start..end]
+        .chars()
+        .map(|c| {
+            RUSSIAN_LETTERS
+                .iter()
+                .find(|&&(l, _)| l == c)
+                .map_or_else(|| c.to_lowercase().collect(), |&(_, name)| name.to_owned())
+        })
+        .collect();
+    format!("{}{}{}", &w[..start], spelled.join(" "), &w[end..])
 }
+
+/// The names of the Russian letters, as an abbreviation is spelled.
+const RUSSIAN_LETTERS: &[(char, &str)] = &[
+    ('А', "а"),
+    ('Б', "бэ"),
+    ('В', "вэ"),
+    ('Г', "гэ"),
+    ('Д', "дэ"),
+    ('Е', "е"),
+    ('Ё', "ё"),
+    ('Ж', "жэ"),
+    ('З', "зэ"),
+    ('И', "и"),
+    ('Й', "йот"),
+    ('К', "ка"),
+    ('Л', "эль"),
+    ('М', "эм"),
+    ('Н', "эн"),
+    ('О', "о"),
+    ('П', "пэ"),
+    ('Р', "эр"),
+    ('С', "эс"),
+    ('Т', "тэ"),
+    ('У', "у"),
+    ('Ф', "эф"),
+    ('Х', "ха"),
+    ('Ц', "цэ"),
+    ('Ч', "че"),
+    ('Ш', "ша"),
+    ('Щ', "ща"),
+    ('Ы', "ы"),
+    ('Э', "э"),
+    ('Ю', "ю"),
+    ('Я', "я"),
+];
 
 /// One word of `language`'s eSpeak IPA as phones. eSpeak's Russian writes ы, an unrounded vowel, as `y`, which in IPA
 /// and in its other languages is the rounded one of "über".
@@ -452,10 +522,23 @@ mod tests {
             [
                 piece("Ну, все ушли.", false),
                 piece("А,", true),
-                piece("ВРЭ и НКР за 500 долларов.", false)
+                piece("вэ эр э и эн ка эр за 500 долларов.", false)
             ]
         );
         assert_eq!(pieces(Language::Russian, "НЕЕЕТ!"), [piece("нет!", true)]);
+        // A drawn hum keeps its letters; dollars agree with the number.
+        assert_eq!(pieces(Language::Russian, "Ммм..."), [piece("Ммм...", true)]);
+        for (n, said) in [
+            ("1", "1 доллар"),
+            ("3", "3 доллара"),
+            ("12", "12 долларов"),
+            ("21", "21 доллар"),
+        ] {
+            assert_eq!(
+                pieces(Language::Russian, &format!("${n}?")),
+                [piece(&format!("{said}?"), false)]
+            );
+        }
         // Other languages keep their capitals; their drawn words are read alone too.
         assert_eq!(
             pieces(Language::German, "Jaaa, GUT."),
@@ -482,6 +565,22 @@ mod tests {
         );
         assert_eq!(words("Мне отвратительны ВСЕ чужаки.").len(), 4);
         assert!(matches!(&words("Нууу, ладно.")[..], [Token::Drawn(_), Token::Word(_)]));
+        // A drawn hum keeps its closed lips: "М" alone would be the letter's name, `ɛm`.
+        let hum = words("Ммм... Ладно.");
+        let Token::Drawn(phones) = &hum[0] else {
+            panic!("{hum:?}")
+        };
+        assert!(phones.iter().all(|p| p.sound == Arpabet::M), "{hum:?}");
+        // Abbreviations are spelled out wherever they stand, at a clause's end too: a letter name, with a vowel, each.
+        let spelled = words("Шпион из НКР?");
+        assert_eq!(spelled.len(), 5, "{spelled:?}");
+        for t in &spelled[2..] {
+            let Token::Word(phones) = t else { panic!("{spelled:?}") };
+            assert!(phones.iter().any(|p| p.stress.is_some()), "{spelled:?}");
+        }
+        // Dollars agree with the number.
+        assert_eq!(words("Есть $21?"), words("Есть 21 доллар?"));
+        assert_eq!(words("Есть $3?"), words("Есть 3 доллара?"));
         assert_eq!(words("Есть у тебя $350?"), words("Есть у тебя 350 долларов?"));
     }
 
