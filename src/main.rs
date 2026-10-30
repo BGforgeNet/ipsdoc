@@ -182,10 +182,12 @@ struct LipArgs {
     /// follow each sound's own samples: give the ACM the game plays, or the WAV it is made from.
     #[arg(required_unless_present = "rescale")]
     sounds: Vec<PathBuf>,
-    /// The dialog message file holding each sound's line, found by its sound field (`{103}{Cas0103}{...}`).
-    /// Without it, a non-empty `.txt` beside the sound is the line's text; without that, the sound alone is used.
+    /// Dialog message files, or directories of them, holding each sound's line, found by its sound field
+    /// (`{103}{Cas0103}{...}`); the first file naming a sound gives its line, so transcripts given first override the
+    /// dialog. Without it, a non-empty `.txt` beside the sound is the line's text; without that, the sound alone is
+    /// used.
     #[arg(long, conflicts_with = "rescale")]
-    msg: Option<PathBuf>,
+    msg: Vec<PathBuf>,
     /// Where to write, for a single sound.
     #[arg(short, long, conflicts_with = "rescale")]
     output: Option<PathBuf>,
@@ -577,10 +579,18 @@ fn show_progress() -> impl FnMut(Progress<'_>) {
     }
 }
 
-/// The entries of the message files `paths` names, a directory standing for the `.msg` files in it, read in
-/// `language`'s code page.
+/// The entries of the message files `paths` names, in order (see [`load_msg_files`]).
 fn load_msgs(paths: &[PathBuf], language: Language) -> Result<Vec<msg::Entry>, Failure> {
-    let mut entries = Vec::new();
+    Ok(load_msg_files(paths, language)?
+        .into_iter()
+        .flat_map(|(_, e)| e)
+        .collect())
+}
+
+/// The message files `paths` names, each with its entries, a directory standing for the `.msg` files in it (sorted),
+/// read in `language`'s code page.
+fn load_msg_files(paths: &[PathBuf], language: Language) -> Result<Vec<(PathBuf, Vec<msg::Entry>)>, Failure> {
+    let mut out = Vec::new();
     for p in paths {
         let files = if p.is_dir() {
             let mut f: Vec<PathBuf> = std::fs::read_dir(p)
@@ -593,11 +603,12 @@ fn load_msgs(paths: &[PathBuf], language: Language) -> Result<Vec<msg::Entry>, F
             vec![p.clone()]
         };
         for f in files {
-            entries
-                .extend(msg::parse(&read_file(&f)?, language).map_err(|e| fail(1, format!("{}: {e}", f.display())))?);
+            let entries =
+                msg::parse(&read_file(&f)?, language).map_err(|e| fail(1, format!("{}: {e}", f.display())))?;
+            out.push((f, entries));
         }
     }
-    Ok(entries)
+    Ok(out)
 }
 
 fn check(paths: &[PathBuf], msgs: &[PathBuf], lang: Option<Lang>) -> Result<(), Failure> {
@@ -1028,14 +1039,11 @@ fn lip_files(a: &LipArgs) -> Result<(), Failure> {
         refuse_overwriting(sound, o)?;
     }
     let language = dialog_language(a.lang);
-    let entries = match &a.msg {
-        Some(m) => Some(msg::parse(&read_file(m)?, language).map_err(|e| fail(1, format!("{}: {e}", m.display())))?),
-        None => None,
-    };
+    let files = load_msg_files(&a.msg, language)?;
     let pronouncer = pronouncer(language)?;
     let mut failed = 0;
     for sound in &a.sounds {
-        if let Err(Failure(_, message)) = lip_one(sound, a, entries.as_deref(), language, &pronouncer) {
+        if let Err(Failure(_, message)) = lip_one(sound, a, &files, language, &pronouncer) {
             eprintln!("{message}");
             failed += 1;
         }
@@ -1050,35 +1058,41 @@ fn lip_files(a: &LipArgs) -> Result<(), Failure> {
 fn lip_one(
     sound: &Path,
     a: &LipArgs,
-    entries: Option<&[msg::Entry]>,
+    files: &[(PathBuf, Vec<msg::Entry>)],
     language: Language,
     pronouncer: &g2p::Pronouncer,
 ) -> Result<(), Failure> {
     let name = base_name(sound);
-    let text = match (entries, &a.msg) {
-        (Some(entries), Some(m)) => {
-            let found = msg::find(entries, &name)
-                .ok_or_else(|| fail(1, format!("{}: no line for {name} in {}", sound.display(), m.display())))?;
-            if found.conflicting {
-                eprintln!(
-                    "{}: {} names {name} again with other text; using entry {}",
-                    sound.display(),
-                    m.display(),
-                    found.entry.number
-                );
-            }
-            Some(found.entry.text.clone())
+    let text = if a.msg.is_empty() {
+        let txt = sound.with_extension("txt");
+        match std::fs::read(&txt) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(fail(1, format!("{}: {e}", txt.display()))),
         }
-        _ => {
-            let txt = sound.with_extension("txt");
-            match std::fs::read(&txt) {
-                Ok(b) => Some(b),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(fail(1, format!("{}: {e}", txt.display()))),
-            }
-            .filter(|b| !b.iter().all(u8::is_ascii_whitespace))
-            .map(|b| msg::decode(&b, language))
+        .filter(|b| !b.iter().all(u8::is_ascii_whitespace))
+        .map(|b| msg::decode(&b, language))
+    } else {
+        // The first file naming the sound gives its line; a later one naming it too is overridden, not a conflict.
+        let (m, found) = files
+            .iter()
+            .find_map(|(m, entries)| msg::find(entries, &name).map(|found| (m, found)))
+            .ok_or_else(|| {
+                let searched: Vec<String> = a.msg.iter().map(|m| m.display().to_string()).collect();
+                fail(
+                    1,
+                    format!("{}: no line for {name} in {}", sound.display(), searched.join(", ")),
+                )
+            })?;
+        if found.conflicting {
+            eprintln!(
+                "{}: {} names {name} again with other text; using entry {}",
+                sound.display(),
+                m.display(),
+                found.entry.number
+            );
         }
+        Some(found.entry.text.clone())
     };
     let bytes = read_file(sound)?;
     let audio = input::read(&bytes, &ReadOptions::default())

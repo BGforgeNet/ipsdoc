@@ -893,6 +893,26 @@ fn lip_warns_when_a_msg_names_the_sound_twice_with_other_text() {
 }
 
 #[test]
+fn lip_takes_the_line_from_the_first_msg_naming_the_sound() {
+    let d = Dir::new();
+    let src = d.path("x.acm");
+    put(&src, &speech(), OutputFormat::Acm);
+    let said = d.path("said.msg");
+    std::fs::write(&said, "{1}{x}{Map, be.}").unwrap();
+    std::fs::create_dir(d.path("dialog")).unwrap();
+    std::fs::write(d.path("dialog/a.msg"), "{5}{x}{Hello.}").unwrap();
+    // The transcript first: its line, and no warning about the dialog's other text.
+    let out = ipsdoc(&["lip", "--msg", s(&said), "--msg", s(&d.path("dialog")), s(&src)]);
+    ok(&out);
+    assert!(!all_output(&out).contains("other text"), "{}", all_output(&out));
+    assert!(closes_lips(&lip_at(&d.path("x.lip"))));
+    // The dialog directory first: its line, which has no m, b or p.
+    let out = ipsdoc(&["lip", "--msg", s(&d.path("dialog")), "--msg", s(&said), s(&src)]);
+    ok(&out);
+    assert!(!closes_lips(&lip_at(&d.path("x.lip"))));
+}
+
+#[test]
 fn lip_uses_a_transcript_beside_the_sound() {
     let d = Dir::new();
     let src = d.path("x.acm");

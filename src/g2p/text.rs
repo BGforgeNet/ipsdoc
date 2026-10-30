@@ -109,6 +109,46 @@ pub(super) const GERMAN_NOISES: &[&str] = &[
     "STÖHNT",
 ];
 
+/// The Russian dialogs' bracketed noises (`(ик)`, `*шмыг*`, `(вздыхает)`, `(Смеётся и кашляет...)`), upper case. `И`
+/// joins two noises in one bracket; `НОСОМ` completes `шмыгает носом`.
+pub(super) const RUSSIAN_NOISES: &[&str] = &[
+    "БОРМОЧЕТ",
+    "БОРМОЧЁТ",
+    "ВЗДОХ",
+    "ВЗДЫХАЕТ",
+    "ВОРЧИТ",
+    "ВСХЛИП",
+    "ВСХЛИПЫВАЕТ",
+    "ГМ",
+    "ЗЕВАЕТ",
+    "ЗЕВОК",
+    "И",
+    "ИК",
+    "КАШЕЛЬ",
+    "КАШЛЯЕТ",
+    "КХЕ",
+    "КХМ",
+    "НАСВИСТЫВАЕТ",
+    "НОСОМ",
+    "ПОЕТ",
+    "ПОЁТ",
+    "ПРИСВИСТЫВАЕТ",
+    "СГЛАТЫВАЕТ",
+    "СМЕЕТСЯ",
+    "СМЕЁТСЯ",
+    "СМЕХ",
+    "СТОН",
+    "СТОНЕТ",
+    "ФЫРК",
+    "ФЫРКАЕТ",
+    "ХА",
+    "ХЕ",
+    "ХИХИКАЕТ",
+    "ХМ",
+    "ШМЫГ",
+    "ШМЫГАЕТ",
+];
+
 /// Normalises a line of dialog.
 pub(super) fn normalise(text: &str) -> Vec<Piece> {
     tokenise(&brackets(&fold(text), NOISES))
@@ -473,6 +513,15 @@ mod tests {
         assert_eq!(segments("(Runzelt die Stirn.) Gut.", GERMAN_NOISES), vec![text("Gut.")]);
         assert_eq!(segments("*ich* bin", GERMAN_NOISES), vec![text("ich bin")]);
         assert_eq!(segments("", GERMAN_NOISES), vec![]);
+        // Russian dialog lines (the Unofficial Patch's dub): two noises in one bracket, a direction dropped.
+        assert_eq!(
+            segments("(Смеётся и кашляет...) Работа будет продолжаться.", RUSSIAN_NOISES),
+            vec![Noise, text("Работа будет продолжаться.")]
+        );
+        assert_eq!(
+            segments("Сию же минуту. (говорит в интерком) Ах, *шмыг*", RUSSIAN_NOISES),
+            vec![text("Сию же минуту.   Ах,"), Noise]
+        );
     }
 
     #[test]

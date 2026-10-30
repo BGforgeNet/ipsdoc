@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `lip`: speech the text lacks inside a line (a laugh, a stutter, a drawn-out vowel) moves the mouth; a breath does not.
+  A word that runs on into a pause keeps its shape.
+- `lip --msg` takes several files and directories; the first naming a sound gives its line, so transcripts override the
+  dialog.
+- Russian: bracketed noises (`(вздыхает)`), emphasis in capitals and `$` amounts read as said. Drawn-out words ("Нууу")
+  in every translation.
+
 ## 0.3.0
 
 - `lip`, `check` and `info`: translated dialog, `--lang` (cs, fr, de, hu, it, pl, pt, ru, es, sv, vi). Pronunciation

@@ -26,6 +26,19 @@ pub struct Params {
     pub silence: f32,
     /// Shapes start this much before their sound, as the original lip files' do.
     pub lead: f32,
+    /// With text, a stretch inside a pause the text places that stays within this many dB of the line's loud speech
+    /// (its 95th percentile) for at least [`Params::voice_len`] is speech the text lacks (a laugh, a drawn vowel),
+    /// shaped from the sound.
+    pub voice_db: f32,
+    /// See [`Params::voice_db`]; infinite turns it off.
+    pub voice_len: f32,
+    /// See [`Params::voice_db`]: the stretch's frames also hold at least this share of their energy below about 1 kHz,
+    /// as a voice does and a breath (hiss) does not.
+    pub voice_low: f32,
+    /// With text, a pause the text places that starts while the voice goes on (as loud and low as
+    /// [`Params::voice_db`] and [`Params::voice_low`] ask) keeps the shape before it until the voice stops, up to this
+    /// long: the word ran on past where its sounds were placed.
+    pub voice_tail: f32,
 }
 
 impl Default for Params {
@@ -46,6 +59,16 @@ impl Default for Params {
             // of the pauses.
             silence: 0.1,
             lead: 0.03,
+            // Against forced alignments (tuning half), without the low-energy bar a loud stretch was mostly a breath:
+            // the mouth opened through more of the silence (5.0% to 5.6-7.2%); with it at 0.4 to 0.6 none moved, at 0.3
+            // 5.3%. On the Russian dub's lines (laughs, drawn vowels the text leaves out) 0.4 kept more of the voice.
+            // 15 to 24 dB or 0.05 to 0.1 s cost silence again for no more speech shown.
+            voice_db: 12.0,
+            voice_len: 0.15,
+            voice_low: 0.4,
+            // Speech shown at rest 3.7% to 3.6% (tuning half) with the silence unchanged, alike from 0.1 to 0.5 s; on
+            // the Russian dub, lines with voice under a resting mouth 49 to 32.
+            voice_tail: 0.3,
         }
     }
 }
@@ -71,7 +94,7 @@ pub fn generate(name: &str, audio: &Audio, tokens: Option<&[Token]>, p: &Params)
     let source = if placed.is_some() { Source::Text } else { Source::Sound };
     let placed = placed.unwrap_or_else(|| lipalign::recognise(&a, 0..a.frames.len()));
     let mut shapes = vec![Shape { start: 0.0, code: 0 }];
-    placed_shapes(&placed, &a, p, &mut shapes);
+    placed_shapes(&placed, &a, p, source == Source::Text, &mut shapes);
     let mut shapes = clean(shapes, total, &a, p);
     let lead = f64::from(p.lead) * f64::from(speech::FRAMES_PER_SECOND);
     for s in shapes.iter_mut().skip(1) {
@@ -99,9 +122,12 @@ impl Shape {
 
 /// The placed sounds as shapes: each sound from its start; a pause inside the line shown as the silent mouth only when
 /// longer than `p.silence` (a shorter one keeps the shape before it), the edges' always; speech the text lacks shaped
-/// from the sounds heard there.
-fn placed_shapes(placed: &[lipalign::Placed], a: &speech::Analysis, p: &Params, out: &mut Vec<Shape>) {
-    let silence = f64::from(p.silence) * f64::from(speech::FRAMES_PER_SECOND);
+/// from the sounds heard there. With `voiced`, so is the voice inside a placed pause ([`voice`]): a run-on word keeps
+/// its shape, a longer stretch is shaped from the sound.
+fn placed_shapes(placed: &[lipalign::Placed], a: &speech::Analysis, p: &Params, voiced: bool, out: &mut Vec<Shape>) {
+    let fps = f64::from(speech::FRAMES_PER_SECOND);
+    let silence = f64::from(p.silence) * fps;
+    let voice = voiced.then(|| voice(a, p));
     for x in placed {
         let code = match x.what {
             lipalign::What::Sound(code) => code,
@@ -112,10 +138,31 @@ fn placed_shapes(placed: &[lipalign::Placed], a: &speech::Analysis, p: &Params, 
                 if inside && (x.len as f64) < silence {
                     continue;
                 }
-                0
+                let end = x.start + x.len;
+                let mut start = x.start;
+                if let Some(v) = &voice {
+                    let tail = (start..end).take_while(|&i| v[i]).count();
+                    if start > 0 && tail as f64 <= f64::from(p.voice_tail) * fps {
+                        start += tail;
+                    }
+                }
+                out.push(Shape {
+                    start: start as f64,
+                    code: 0,
+                });
+                if let Some(v) = &voice {
+                    for s in stretches(v, start..end, f64::from(p.voice_len) * fps) {
+                        placed_shapes(&lipalign::recognise(a, s.clone()), a, p, false, out);
+                        out.push(Shape {
+                            start: s.end as f64,
+                            code: 0,
+                        });
+                    }
+                }
+                continue;
             }
             lipalign::What::Unscripted => {
-                placed_shapes(&lipalign::recognise(a, x.start..x.start + x.len), a, p, out);
+                placed_shapes(&lipalign::recognise(a, x.start..x.start + x.len), a, p, false, out);
                 continue;
             }
         };
@@ -124,6 +171,40 @@ fn placed_shapes(placed: &[lipalign::Placed], a: &speech::Analysis, p: &Params, 
             code,
         });
     }
+}
+
+/// Per frame of `a`, whether it sounds like a voice: within `p.voice_db` of the line's loud speech (its 95th percentile
+/// of loudness), with at least `p.voice_low` of its energy low.
+fn voice(a: &speech::Analysis, p: &Params) -> Vec<bool> {
+    let mut db: Vec<f32> = a.frames.iter().map(|f| f.db).collect();
+    db.sort_by(f32::total_cmp);
+    let Some(&p95) = db.get((db.len().saturating_sub(1) as f64 * 0.95) as usize) else {
+        return Vec::new();
+    };
+    a.frames
+        .iter()
+        .map(|f| f.db >= p95 - p.voice_db && f.low >= p.voice_low)
+        .collect()
+}
+
+/// The runs of `voice` inside `span` lasting at least `shortest` frames (never, when infinite).
+fn stretches(voice: &[bool], span: std::ops::Range<usize>, shortest: f64) -> Vec<std::ops::Range<usize>> {
+    let mut out = Vec::new();
+    let mut i = span.start;
+    while i < span.end {
+        if !voice[i] {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < span.end && voice[i] {
+            i += 1;
+        }
+        if (i - start) as f64 >= shortest {
+            out.push(start..i);
+        }
+    }
+    out
 }
 
 /// Sorted, merged by head frame, held long enough, and capped in rate.
@@ -276,6 +357,92 @@ mod tests {
     }
 
     const LINE: [(f32, f32); 3] = [(0.3, 0.0), (0.6, 9000.0), (0.3, 0.0)];
+
+    #[test]
+    fn voice_the_text_lacks_in_a_pause_is_shaped_and_a_breath_is_not() {
+        // Two placed words, 0 to 0.4 s and 1.0 to 1.4 s; the pause between holds, from 0.55 to 0.85 s, a held vowel
+        // (a laugh the text leaves out) or a hiss (a breath).
+        let secs = |s: f32| (s * RATE as f32) as usize;
+        let vowel = |s: f32| {
+            crate::testaudio::vowel(secs(s), RATE)
+                .iter()
+                .map(|v| v * 9000.0)
+                .collect::<Vec<_>>()
+        };
+        let line = |middle: Vec<f32>| {
+            let v = [
+                vowel(0.4),
+                vec![0.0; secs(0.15)],
+                middle,
+                vec![0.0; secs(0.15)],
+                vowel(0.4),
+            ]
+            .concat();
+            Audio::from_i16(RATE, 1, v.iter().map(|&x| x as i16).collect())
+        };
+        let placed = [
+            lipalign::Placed {
+                start: 0,
+                len: 40,
+                what: lipalign::What::Sound(6),
+            },
+            lipalign::Placed {
+                start: 40,
+                len: 60,
+                what: lipalign::What::Pause,
+            },
+            lipalign::Placed {
+                start: 100,
+                len: 40,
+                what: lipalign::What::Sound(6),
+            },
+        ];
+        let open_in_pause = |audio: &Audio| {
+            let a = speech::analyse(audio, &SpeechParams::default());
+            let mut out = Vec::new();
+            placed_shapes(&placed, &a, &Params::default(), true, &mut out);
+            out.iter()
+                .filter(|s| (41.0..100.0).contains(&s.start) && s.code != 0)
+                .count()
+        };
+        assert!(open_in_pause(&line(vowel(0.3))) > 0, "the voice in the pause is shaped");
+        let hiss = crate::testaudio::hiss(secs(0.3)).iter().map(|v| v * 9000.0).collect();
+        assert_eq!(open_in_pause(&line(hiss)), 0, "a breath stays at rest");
+    }
+
+    #[test]
+    fn a_pause_starting_while_the_voice_goes_on_keeps_the_shape_before_it() {
+        // The voice runs to 0.55 s; the word's sounds were placed to 0.4 s, the pause from there.
+        let audio = sound(&[(0.55, 9000.0), (0.45, 0.0)]);
+        let a = speech::analyse(&audio, &SpeechParams::default());
+        let placed = [
+            lipalign::Placed {
+                start: 0,
+                len: 40,
+                what: lipalign::What::Sound(6),
+            },
+            lipalign::Placed {
+                start: 40,
+                len: 60,
+                what: lipalign::What::Pause,
+            },
+        ];
+        let rest_at = |p: &Params| {
+            let mut out = Vec::new();
+            placed_shapes(&placed, &a, p, true, &mut out);
+            out.iter().find(|s| s.code == 0).map(|s| s.start)
+        };
+        let off = Params {
+            voice_tail: 0.0,
+            ..Params::default()
+        };
+        assert_eq!(rest_at(&off), Some(40.0));
+        let tail = rest_at(&Params::default()).unwrap();
+        assert!(
+            (53.0..=56.0).contains(&tail),
+            "rest from frame {tail}, the voice stops at 55"
+        );
+    }
 
     #[test]
     fn text_shows_closed_lips_and_holds_shapes() {

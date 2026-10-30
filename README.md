@@ -136,7 +136,8 @@ myn1003a.acm: ACM channels 2 -> 1
 
 `ipsdoc lip --rescale LIP --for SOUND`: fits a lip file to another rate or channel count of its sound.
 
-- `--msg FILE`: the dialog file holding each sound's line; without it, a `.txt` transcript beside the sound, else the
+- `--msg DIALOG`: dialog `.msg` files or directories of them holding each sound's line; the first naming a sound wins,
+  so a file of transcripts given first overrides the dialog. Without it, a `.txt` transcript beside the sound, else the
   sound alone.
 - `--lang L`: the line's language, English by default. [Other languages](docs/lip-sync.md) download their pronunciation
   data once.

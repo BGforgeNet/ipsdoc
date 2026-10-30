@@ -44,7 +44,7 @@ const MOVEMENT_MIN_FRAMES: usize = 100;
 const MOVEMENT: (f64, f64) = (2.0, 20.0);
 /// One shape held through more than this of unbroken speech (seconds) is a warning, a mouth frozen while the voice
 /// goes on. With their text: on 3.1% of Interplay's files (holds in plain speech, most under 1 s, and rests through a
-/// cough; their median 0.33), 7.2% of ours from the text, 6.5% from the sound alone, and 68% of wav2lip's.
+/// cough; their median 0.33), 7.0% of ours from the text, 6.5% from the sound alone, and 68% of wav2lip's.
 const HOLD_LIMIT: f64 = 0.65;
 /// A line whose text draws a word out ("Riiiight...", "Rrrrooow") may hold a shape this long ...
 const DRAWN_HOLD_LIMIT: f64 = 1.5;
@@ -77,7 +77,7 @@ const SET_MIN: usize = 15;
 /// to 0.99; speakers' sets of other lines' lip files 0.52 to 0.75, so width catches those alignment misses ...
 const SET_ALIGNMENT: f64 = 0.6;
 /// ... or above this median share of the loud speech shown shut: Fallout 2's directories have 0.06 to 0.25, ours
-/// 0.01 to 0.14 per speaker, wav2lip's 0.78 to 0.90 ...
+/// 0.01 to 0.13 per speaker, wav2lip's 0.78 to 0.90 ...
 const SET_SHUT: f64 = 0.35;
 /// ... or with a median of closures per m, b and p outside these: Fallout 2's directories have 0.75 to 1.50,
 /// wav2lip's 0 (it never closes the lips) ...

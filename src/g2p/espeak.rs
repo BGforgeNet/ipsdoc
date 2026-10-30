@@ -196,15 +196,16 @@ fn own_files(language: Language) -> Option<[Remote; 2]> {
 fn noises(language: Language) -> &'static [&'static str] {
     match language {
         Language::German => text::GERMAN_NOISES,
+        Language::Russian => text::RUSSIAN_NOISES,
+        // Never asked: English is ipsdoc's own, with its noises in `text`.
+        Language::English => &[],
         // No list gathered yet: their bracketed noises read as directions, and are dropped.
-        Language::English
-        | Language::Czech
+        Language::Czech
         | Language::French
         | Language::Hungarian
         | Language::Italian
         | Language::Polish
         | Language::Portuguese
-        | Language::Russian
         | Language::Spanish
         | Language::Swedish
         | Language::Vietnamese => &[],
@@ -293,23 +294,29 @@ impl Espeak {
             match segment {
                 text::Segment::Noise => out.push(Token::Noise),
                 text::Segment::Text(t) => {
-                    let ipa = self.translator.text_to_ipa(&t).map_err(|e| EspeakError::Espeak {
-                        text: t.clone(),
-                        message: e.to_string(),
-                    })?;
-                    for (i, clause) in ipa.lines().filter(|c| !c.trim().is_empty()).enumerate() {
-                        if i > 0 {
-                            out.push(Token::Break);
-                        }
-                        for w in clause.split_whitespace() {
-                            let phones = word(self.language, w)?;
-                            if !phones.is_empty() {
-                                out.push(Token::Word(phones));
+                    for (piece, drawn) in pieces(self.language, &t) {
+                        let ipa = self.translator.text_to_ipa(&piece).map_err(|e| EspeakError::Espeak {
+                            text: piece.clone(),
+                            message: e.to_string(),
+                        })?;
+                        for (i, clause) in ipa.lines().filter(|c| !c.trim().is_empty()).enumerate() {
+                            if i > 0 {
+                                out.push(Token::Break);
+                            }
+                            for w in clause.split_whitespace() {
+                                let phones = word(self.language, w)?;
+                                if !phones.is_empty() {
+                                    out.push(if drawn {
+                                        Token::Drawn(phones)
+                                    } else {
+                                        Token::Word(phones)
+                                    });
+                                }
                             }
                         }
-                    }
-                    if t.ends_with(['.', ',', '!', '?', ';', ':']) {
-                        out.push(Token::Break);
+                        if piece.ends_with(['.', ',', '!', '?', ';', ':']) {
+                            out.push(Token::Break);
+                        }
                     }
                 }
             }
@@ -320,6 +327,67 @@ impl Espeak {
             out.remove(0);
         }
         Ok(out)
+    }
+}
+
+/// Russian abbreviations written in capitals that hold a vowel and are still spelled out, from the Unofficial Patch's
+/// Russian dialog: its other all-capital words with a vowel are emphasis (`ВСЕ`, `НИХ`), which eSpeak would spell.
+const RUSSIAN_ABBREVIATIONS: &[&str] = &["ВРЭ", "ООН", "ОЗУ", "США", "ЭМИ", "ЭЭГ"];
+
+/// `text` as runs for eSpeak to read, each `true` when it is a drawn-out word ("Нууу", "ГОРАААЗДО"): such a word is
+/// read on its own, its runs of three or more of a letter collapsed to one. The other words are read together, as
+/// [`respell`] writes them.
+fn pieces(language: Language, text: &str) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for written in text.split_whitespace() {
+        let collapsed = collapse(written);
+        let drawn = collapsed.chars().count() < written.chars().count();
+        let w = respell(language, &collapsed);
+        match out.last_mut() {
+            Some((run, false)) if !drawn => {
+                run.push(' ');
+                run.push_str(&w);
+            }
+            _ => out.push((w, drawn)),
+        }
+    }
+    out
+}
+
+/// `written` with each run of three or more of a letter (in either case) as one.
+fn collapse(written: &str) -> String {
+    let chars: Vec<char> = written.chars().collect();
+    let same = |a: char, b: char| a.is_alphabetic() && a.to_lowercase().eq(b.to_lowercase());
+    let mut out = String::with_capacity(written.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let run = chars[i..].iter().take_while(|&&c| same(chars[i], c)).count().max(1);
+        let keep = if run >= 3 { 1 } else { run };
+        out.extend(&chars[i..i + keep]);
+        i += run;
+    }
+    out
+}
+
+/// A word as eSpeak should read it. In Russian, an all-capital word with a vowel is emphasis and goes to lower case
+/// (eSpeak spells capitals out), unless it is one of [`RUSSIAN_ABBREVIATIONS`]; `$500` is `500 долларов`, as said.
+fn respell(language: Language, w: &str) -> String {
+    if language != Language::Russian {
+        return w.to_owned();
+    }
+    if let Some(rest) = w.strip_prefix('$') {
+        let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+        if digits > 0 {
+            return format!("{} долларов{}", &rest[..digits], &rest[digits..]);
+        }
+    }
+    let letters: String = w.chars().filter(|c| c.is_alphabetic()).collect();
+    let capitals = letters.chars().count() >= 2 && letters.chars().all(char::is_uppercase);
+    let vowel = letters.chars().any(|c| "АЕЁИОУЫЭЮЯ".contains(c));
+    if capitals && vowel && !RUSSIAN_ABBREVIATIONS.contains(&letters.as_str()) {
+        w.to_lowercase()
+    } else {
+        w.to_owned()
     }
 }
 
@@ -363,6 +431,58 @@ mod tests {
         let vowel = |l, w| word(l, w).unwrap()[1].sound;
         assert_eq!(vowel(Language::Russian, "tˈy"), Arpabet::Ih);
         assert_eq!(vowel(Language::French, "tˈy"), Arpabet::Uw);
+    }
+
+    #[test]
+    fn drawn_words_collapse_and_spelling_stays() {
+        assert_eq!(collapse("Нууу..."), "Ну...");
+        assert_eq!(collapse("ГОРАААЗДО"), "ГОРАЗДО");
+        assert_eq!(collapse("Аааа,"), "А,");
+        // Two of a letter is spelling; digits and punctuation are not letters.
+        assert_eq!(collapse("ГЭКК"), "ГЭКК");
+        assert_eq!(collapse("1000..."), "1000...");
+    }
+
+    #[test]
+    fn pieces_read_drawn_words_alone_and_respell_russian() {
+        let piece = |s: &str, drawn| (s.to_owned(), drawn);
+        // From the Unofficial Patch's Russian voiced lines: emphasis in capitals, an abbreviation, money.
+        assert_eq!(
+            pieces(Language::Russian, "Ну, ВСЕ ушли. Аааа, ВРЭ и НКР за $500."),
+            [
+                piece("Ну, все ушли.", false),
+                piece("А,", true),
+                piece("ВРЭ и НКР за 500 долларов.", false)
+            ]
+        );
+        assert_eq!(pieces(Language::Russian, "НЕЕЕТ!"), [piece("нет!", true)]);
+        // Other languages keep their capitals; their drawn words are read alone too.
+        assert_eq!(
+            pieces(Language::German, "Jaaa, GUT."),
+            [piece("Ja,", true), piece("GUT.", false)]
+        );
+    }
+
+    #[test]
+    #[ignore = "needs IPSDOC_ESPEAK_DATA"]
+    fn russian_emphasis_is_read_and_drawn_words_marked() {
+        let dir = std::env::var_os("IPSDOC_ESPEAK_DATA").expect("IPSDOC_ESPEAK_DATA names eSpeak's data directory");
+        let ru = Espeak::new(Language::Russian, Path::new(&dir)).unwrap();
+        let words = |line| {
+            ru.tokens(line)
+                .unwrap()
+                .into_iter()
+                .filter(|t| *t != Token::Break)
+                .collect::<Vec<_>>()
+        };
+        // In capitals eSpeak spells it out (`vˌɛˌɛsjˈe`), three words of the line's six.
+        assert_eq!(
+            words("Мне отвратительны ВСЕ чужаки."),
+            words("Мне отвратительны все чужаки.")
+        );
+        assert_eq!(words("Мне отвратительны ВСЕ чужаки.").len(), 4);
+        assert!(matches!(&words("Нууу, ладно.")[..], [Token::Drawn(_), Token::Word(_)]));
+        assert_eq!(words("Есть у тебя $350?"), words("Есть у тебя 350 долларов?"));
     }
 
     #[test]

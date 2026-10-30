@@ -13,11 +13,18 @@ never moves them; re-encoding at another rate or channel count does (`ipsdoc lip
   rules for words it lacks. A forced alignment places them on the speech, against a model of how each sound sounds and
   how long it lasts, fitted to Fallout 2's own voiced lines.
 - **The text's source:** the dialog `.msg` names each line's sound: `ipsdoc lip --msg dialog/nhmyron.msg myn1003a.acm`.
+  Where a recording says other words than the dialog shows, a `.msg` of what is said, given before the dialog
+  (`--msg said.msg --msg dialog/`), wins for the lines it names.
 - **Other languages** (`--lang`; `ipsdoc lip --help` lists them): the languages of the Fallout 2 translations.
   [eSpeak NG](https://github.com/espeak-ng/espeak-ng) gives their sounds, numbers and stress included, mapped onto the
   English sounds by the shape of the mouth. Its data for a language is downloaded once into `ipsdoc` in the platform's
   cache directory: `$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows.
-  The message files are read in each language's code page.
+  The message files are read in each language's code page. German and Russian bracketed noises (`(hick)`, `(вздыхает)`)
+  are noises the actor makes, other brackets directions. A drawn-out word ("Нууу") is read as its word ("Ну"); Russian
+  emphasis in capitals ("ВСЕ") is read as a word, abbreviations ("НКР", "США") spelled out.
+- **Speech the text lacks** (a laugh, a stutter, a drawn-out vowel) is shaped from the sound: before the text's first
+  word or after its last, and inside a pause the alignment places when the voice goes on there. A word that runs on into
+  a pause keeps its shape until the voice stops. A breath, loud but hiss, keeps the mouth at rest.
 - **Without text**, the same model picks the likeliest run of sounds from the sound alone. It does so too, and says so,
   when the text has more sounds than its speech has room for.
 
