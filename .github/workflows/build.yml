@@ -270,6 +270,8 @@ jobs:
         with:
           name: notices
           path: dist
+      # The tag names the version the binaries were built as: a stray or mistyped tag publishes nothing.
+      - run: chmod +x dist/ipsdoc && test "$(dist/ipsdoc --version)" = "ipsdoc ${GITHUB_REF_NAME#v}"
       # A checksum list, so a download can be verified.
       - run: |
           cd dist && sha256sum -- * >SHA256SUMS
