@@ -99,7 +99,7 @@ unicode-normalization = "=0.1.26"
 # Downloads pronouncing dictionaries other than the built-in English one: rustls with ring and the bundled root
 # certificates, so no system TLS library is needed on any target. minreq would be smaller but turns on rustls's
 # default aws-lc backend, a cmake-built C library.
-ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+ureq = { version = "=3.5.0", default-features = false, features = ["rustls"] }
 vorbis_rs = "=0.5.6"
 
 [build-dependencies]
