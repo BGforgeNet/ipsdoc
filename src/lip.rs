@@ -43,6 +43,15 @@ pub const fn position(sample: i64) -> i64 {
     2 * sample
 }
 
+/// The name field for a sound named `name`: its first 8 bytes, ASCII upper-cased, NUL-padded.
+fn name_field(name: &str) -> [u8; 8] {
+    let mut field = [0; 8];
+    for (f, b) in field.iter_mut().zip(name.bytes()) {
+        *f = b.to_ascii_uppercase();
+    }
+    field
+}
+
 /// A sound longer than a lip file's 32-bit positions reach: about 13 hours of mono speech.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("too long for a lip file")]
@@ -310,10 +319,7 @@ pub fn looks_like(bytes: &[u8]) -> bool {
 impl Lip {
     /// A new file for the sound named `name` (its base name, upper-cased and cut to 8 bytes).
     pub fn new(name: &str, phonemes: Vec<u8>, markers: Vec<Marker>) -> Lip {
-        let mut field = [0; 8];
-        for (f, b) in field.iter_mut().zip(name.bytes()) {
-            *f = b.to_ascii_uppercase();
-        }
+        let field = name_field(name);
         let len = markers.last().map_or(0, |m| m.position);
         Lip {
             field_04: FIELD_04,
@@ -478,11 +484,10 @@ impl Lip {
             });
         }
         if let Some(base) = base_name {
-            let stored = self.name();
-            let want: String = base.chars().take(8).collect();
-            if !stored.eq_ignore_ascii_case(&want) {
+            let until_nul = |f: &[u8; 8]| f.iter().take_while(|&&b| b != 0).copied().collect::<Vec<u8>>();
+            if !until_nul(&self.name).eq_ignore_ascii_case(&until_nul(&name_field(base))) {
                 out.push(Problem::Name {
-                    stored,
+                    stored: self.name(),
                     expected: base.to_owned(),
                 });
             }
@@ -584,6 +589,23 @@ mod tests {
     fn reads_back_what_it_writes() {
         let lip = six();
         assert_eq!(Lip::parse(&lip.to_bytes()), Ok(lip));
+    }
+
+    #[test]
+    fn a_name_past_ascii_matches_the_field_written_for_it() {
+        let lip = Lip::new("звук_01", vec![0], vec![marker(1, 0), marker(1, 2)]);
+        assert!(
+            !lip.validate(Some("звук_01"))
+                .iter()
+                .any(|p| matches!(p, Problem::Name { .. })),
+            "{:?}",
+            lip.validate(Some("звук_01"))
+        );
+        assert!(
+            lip.validate(Some("звон_01"))
+                .iter()
+                .any(|p| matches!(p, Problem::Name { .. }))
+        );
     }
 
     #[test]

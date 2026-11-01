@@ -10,6 +10,7 @@
   out, `$` amounts are read in dollars. Drawn-out words ("Нууу") in every translation.
 - A sound whose header gives a rate above 768 kHz is refused as damaged; for lip sync, its analysis took memory and time
   in proportion to the rate.
+- A lip file for a sound whose name is not plain ASCII no longer gets a wrong-name error from `check`.
 - A pronunciation download longer than the file it should be is reported as such, not as a failed download.
 - 32-bit Windows: a damaged lip file whose counts call for more than 4 GiB is reported as truncated; it stopped ipsdoc.
 
