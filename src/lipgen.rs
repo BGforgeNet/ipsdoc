@@ -186,11 +186,7 @@ fn placed_shapes(placed: &[lipalign::Placed], a: &speech::Analysis, p: &Params, 
 /// Per frame of `a`, whether it sounds like a voice: within `p.voice_db` of the line's loud speech (its 95th percentile
 /// of loudness), with at least `p.voice_low` of its energy low.
 fn voice(a: &speech::Analysis, p: &Params) -> Vec<bool> {
-    let mut db: Vec<f32> = a.frames.iter().map(|f| f.db).collect();
-    db.sort_by(f32::total_cmp);
-    let Some(&p95) = db.get((db.len().saturating_sub(1) as f64 * 0.95) as usize) else {
-        return Vec::new();
-    };
+    let p95 = a.p95_db();
     a.frames
         .iter()
         .map(|f| f.db >= p95 - p.voice_db && f.low >= p.voice_low)

@@ -53,12 +53,7 @@ const MIN_SOUND: usize = 2;
 pub fn features(a: &Analysis) -> Vec<[f32; FEATURES]> {
     let n = a.frames.len();
     let db: Vec<f32> = a.frames.iter().map(|f| f.db).collect();
-    let mut sorted = db.clone();
-    sorted.sort_by(f32::total_cmp);
-    let p95 = sorted
-        .get(((n.max(1) - 1) as f32 * 0.95) as usize)
-        .copied()
-        .unwrap_or(0.0);
+    let p95 = a.p95_db();
     let speech: Vec<usize> = a.segments.iter().flat_map(|s| s.start..s.end).collect();
     let speech = if speech.is_empty() { (0..n).collect() } else { speech };
     let mut mean = [0.0f32; CEPSTRA];

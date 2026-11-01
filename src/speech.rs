@@ -65,6 +65,14 @@ pub struct Analysis {
     pub segments: Vec<Segment>,
 }
 
+impl Analysis {
+    /// The line's loud speech level (dB): the 95th percentile of its frames' loudness; minus infinity with no frames.
+    pub fn p95_db(&self) -> f32 {
+        let db: Vec<f32> = self.frames.iter().map(|f| f.db).collect();
+        percentile(&db, 0.95)
+    }
+}
+
 /// The audio frame where 10 ms frame `f` starts: `round(f * rate / 100)`, exact over any length (220.5 audio frames
 /// per frame at 22050 Hz would drift by 22 ms over ten seconds if rounded once).
 pub(crate) fn frame_start(f: usize, rate: u32) -> usize {

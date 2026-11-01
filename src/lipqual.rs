@@ -500,9 +500,7 @@ pub fn quality(l: &Lip, audio: &Audio, text: Option<&[Token]>) -> Quality {
         speaking[s.start.min(n)..s.end.min(n)].fill(true);
     }
     let shown = head_frames(l, audio, n);
-    let mut sorted = db.clone();
-    sorted.sort_by(f32::total_cmp);
-    let p95 = sorted[((n - 1) as f64 * 0.95).round() as usize];
+    let p95 = analysis.p95_db();
     let loud: Vec<usize> = (0..n).filter(|&i| db[i] >= p95 - LOUD_DB).collect();
     let shut = loud.iter().filter(|&&i| !open(shown[i])).count();
     let closed = loud.iter().filter(|&&i| shown[i] == CLOSED).count();
