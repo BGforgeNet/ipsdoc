@@ -788,6 +788,16 @@ fn check_walks_a_tree_once_through_links_back_into_it() {
 }
 
 #[test]
+fn check_walks_a_tree_named_twice_once() {
+    let d = Dir::new();
+    let sub = d.path("sub");
+    std::fs::create_dir(&sub).unwrap();
+    put(&sub.join("good.acm"), &stereo(), OutputFormat::Acm);
+    let text = ok(&ipsdoc(&["check", s(&d.0), s(&sub)]));
+    assert!(text.contains("1 sounds checked"), "{text}");
+}
+
+#[test]
 fn a_missing_input_is_an_error() {
     let d = Dir::new();
     let out = ipsdoc(&[s(&d.path("nope.wav")), s(&d.path("x.acm"))]);

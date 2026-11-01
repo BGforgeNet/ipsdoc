@@ -619,10 +619,12 @@ fn check(paths: &[PathBuf], msgs: &[PathBuf], lang: Option<Lang>) -> Result<(), 
     let mut sets: BTreeMap<PathBuf, Vec<lipqual::Quality>> = BTreeMap::new();
     // The sounds lip files named and that decoded: checking them again as sounds would decode them twice.
     let mut decoded = HashSet::new();
+    // Shared by the paths given, so a tree named twice, or inside another named, is checked once.
+    let mut walked = HashSet::new();
     for p in paths {
         let explicit = !p.is_dir();
         let (mut files, mut errors) = (Vec::new(), Vec::new());
-        files_under(p, &mut HashSet::new(), &mut files, &mut errors);
+        files_under(p, &mut walked, &mut files, &mut errors);
         for e in &errors {
             eprintln!("{e}");
         }
