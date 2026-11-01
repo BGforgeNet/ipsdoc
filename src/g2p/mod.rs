@@ -53,6 +53,14 @@ pub enum Arpabet {
 }
 
 impl Arpabet {
+    /// The sounds made with the lips closed, which a lip file shows as closed lips.
+    pub const BILABIALS: [Arpabet; 3] = [Arpabet::B, Arpabet::M, Arpabet::P];
+
+    /// Whether it is one of [`Arpabet::BILABIALS`].
+    pub fn is_bilabial(self) -> bool {
+        Arpabet::BILABIALS.contains(&self)
+    }
+
     /// Whether it is a vowel (the dictionary gives vowels a stress digit).
     pub fn is_vowel(self) -> bool {
         use Arpabet::*;

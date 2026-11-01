@@ -272,7 +272,7 @@ pub fn recognise(a: &Analysis, span: std::ops::Range<usize>) -> Vec<Placed> {
             _ => length_costs(c, RECOGNISE_DURATION_WEIGHT),
         })
         .collect();
-    let closed = [g2p::Arpabet::B, g2p::Arpabet::M, g2p::Arpabet::P].map(|s| s as usize);
+    let closed = g2p::Arpabet::BILABIALS.map(|s| s as usize);
     // best[j][c]: the cheapest run over frames 0..j whose last stretch, of class c, ends at j; back[j][c]: where that
     // stretch starts and the class before it. enter[c][i]: the cheapest run that a stretch of class c can start at i,
     // and the class before it; indexed by class first, so the loop over a stretch's starts reads it contiguously.

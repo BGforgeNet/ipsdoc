@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use crate::g2p::{Arpabet, Token};
+use crate::g2p::Token;
 use crate::lip::{self, CLOSED, Lip, PHONEME_COUNT, Severity};
 use crate::pcm::Audio;
 use crate::speech::{self, SpeechParams, frame_start};
@@ -697,10 +697,7 @@ fn text_fit(shown: &[u8], speaking: &[bool], span: (usize, usize), text: &[Token
     let phones: Vec<Option<bool>> = text
         .iter()
         .flat_map(|t| match t {
-            Token::Word(p) | Token::Drawn(p) => p
-                .iter()
-                .map(|p| Some(matches!(p.sound, Arpabet::M | Arpabet::B | Arpabet::P)))
-                .collect(),
+            Token::Word(p) | Token::Drawn(p) => p.iter().map(|p| Some(p.sound.is_bilabial())).collect(),
             Token::Noise => vec![Some(false)],
             Token::Break => vec![None],
         })
