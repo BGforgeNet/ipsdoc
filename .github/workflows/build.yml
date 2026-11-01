@@ -32,7 +32,7 @@ jobs:
             fuzz
       - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
         with:
-          tool: cargo-deny@0.20.2,cargo-shear@1.14.0,zizmor@1.31.1
+          tool: cargo-deny@0.20.2,cargo-shear@1.14.0,shellcheck@0.11.0,zizmor@1.31.1
       - run: .github/scripts/build-lint.sh
 
   test:
