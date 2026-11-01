@@ -227,7 +227,8 @@ fn read_file(path: &Path) -> Result<Vec<u8>, Failure> {
 }
 
 /// Replaces the file at `path` with `bytes` through a sibling file, on disk before it is renamed over the original, so
-/// a failure or a power loss leaves either the original or the new file whole.
+/// a failure or a power loss leaves either the original or the new file whole. The sibling's name is fixed, so a test
+/// can stand in its way; `fetch`'s cache writes name theirs per process, as runs may fill one cache at once.
 fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".ipsdoc-tmp");
