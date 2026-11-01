@@ -55,7 +55,8 @@ lang/en_US/sounds/bdtpag0.wav: ogg
 - `--msg DIALOG`: dialog `.msg` files or directories of them, to judge lip files against each line's words.
 - `--lang L`: their language, as for [lip](#lip).
 
-Every sound and lip file in a directory, recursively; every sound in a mod, or in a game's music:
+Every ACM, WAVC, RIFF, Ogg and lip file in a directory, recursively (other files there are left out; a file named
+outright is checked whatever it is); every sound in a mod, or in a game's music:
 
 ```console
 $ ipsdoc check sound/sfx
