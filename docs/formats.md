@@ -13,4 +13,4 @@
 Formats are recognised by content, not by name: an Infinity Engine `.wav` may hold RIFF, WAVC or Ogg Vorbis.
 
 A sound is read whole, so a RIFF, Ogg Vorbis, FLAC, MP3, AAC or ALAC sound of more than 2^30 samples (all channels
-together: some 3.4 hours of 44.1 kHz stereo) is not read.
+together: some 3.4 hours of 44.1 kHz stereo) is not read. Nor is a sound whose header gives a rate above 768 kHz.

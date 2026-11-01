@@ -8,6 +8,8 @@
   dialog.
 - Russian: bracketed noises (`(вздыхает)`) are noises, emphasis in capitals is read as a word, abbreviations are spelled
   out, `$` amounts are read in dollars. Drawn-out words ("Нууу") in every translation.
+- A sound whose header gives a rate above 768 kHz is refused as damaged; for lip sync, its analysis took memory and time
+  in proportion to the rate.
 - 32-bit Windows: a damaged lip file whose counts call for more than 4 GiB is reported as truncated; it stopped ipsdoc.
 
 ## 0.3.0

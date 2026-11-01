@@ -95,6 +95,14 @@ pub enum InputError {
     /// No rate from the header, and none given ([`ReadOptions::rate`]).
     #[error("sample rate 0")]
     ZeroRate,
+    /// A rate above [`MAX_RATE`], from the header or given.
+    #[error("{rate} Hz: no sound plays at more than {max} Hz")]
+    HighRate {
+        /// The rate.
+        rate: u32,
+        /// The limit.
+        max: u32,
+    },
     /// No channels from the container, and none given ([`ReadOptions::channels`]).
     #[error("0 channels")]
     ZeroChannels,
@@ -116,6 +124,10 @@ pub enum InputError {
 /// stream. A silent Ogg Vorbis stream holds some 500 samples per byte (real ones at most 23), so no per-byte limit
 /// bounds memory as ACM's does; decoding packet by packet, keeping nothing, would bound `check` without one.
 pub const MAX_SAMPLES: usize = 1 << 30;
+
+/// The highest rate read: 768 kHz, the top of the rates recordings use. A header claiming more is damaged, and the
+/// lip-sync analysis, its window a fixed time, would size its transform from it.
+pub const MAX_RATE: u32 = 768_000;
 
 /// Reads a sound held in memory.
 ///
@@ -153,6 +165,12 @@ pub fn read(bytes: &[u8], opts: &ReadOptions) -> Result<Loaded, InputError> {
     }
     if loaded.audio.rate == 0 {
         return Err(InputError::ZeroRate);
+    }
+    if loaded.audio.rate > MAX_RATE {
+        return Err(InputError::HighRate {
+            rate: loaded.audio.rate,
+            max: MAX_RATE,
+        });
     }
     if loaded.audio.channels == 0 {
         return Err(InputError::ZeroChannels);
@@ -441,6 +459,22 @@ mod tests {
             ..ReadOptions::default()
         };
         assert_eq!(read(&b, &given).unwrap().audio.rate, 22050);
+    }
+
+    #[test]
+    fn a_rate_beyond_any_sound_is_refused() {
+        let at = |rate| riff(16, false, 1, rate, |w| w.write_sample(1i16).unwrap());
+        assert_eq!(
+            read(&at(MAX_RATE), &ReadOptions::default()).unwrap().audio.rate,
+            MAX_RATE
+        );
+        assert!(matches!(
+            read(&at(MAX_RATE + 1), &ReadOptions::default()),
+            Err(InputError::HighRate {
+                rate,
+                max: MAX_RATE
+            }) if rate == MAX_RATE + 1
+        ));
     }
 
     #[test]

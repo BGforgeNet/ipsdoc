@@ -976,6 +976,22 @@ fn lip_warns_on_a_rate_the_games_do_not_play_and_wants_one_input_for_an_output()
 }
 
 #[test]
+fn lip_refuses_a_header_rate_beyond_any_sound_before_analysing_it() {
+    let d = Dir::new();
+    let src = d.path("x.wav");
+    // A few samples at 2 GHz: analysing them would size the transform from that rate.
+    put(
+        &src,
+        &Audio::from_i16(2_000_000_000, 1, vec![1; 2000]),
+        OutputFormat::Riff,
+    );
+    let out = ipsdoc(&["lip", s(&src)]);
+    assert_eq!(out.status.code(), Some(1), "{}", all_output(&out));
+    assert!(all_output(&out).contains("2000000000 Hz"), "{}", all_output(&out));
+    assert!(!d.path("x.lip").exists());
+}
+
+#[test]
 fn lip_rescale_fits_a_lip_to_another_sound() {
     let d = Dir::new();
     let (src, big) = (d.path("x.acm"), d.path("big.acm"));
