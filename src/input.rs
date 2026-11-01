@@ -120,8 +120,8 @@ pub enum InputError {
     },
 }
 
-/// The most samples read through Symphonia, all channels together: 4 GiB of them, some 29 times the longest real
-/// stream. A silent Ogg Vorbis stream holds some 500 samples per byte (real ones at most 23), so no per-byte limit
+/// The most samples read through Symphonia, all channels together: 2^30 (4 GiB as 32-bit values), some 29 times the
+/// longest real stream. A silent Ogg Vorbis stream holds some 500 samples per byte (real ones at most 23), so no per-byte limit
 /// bounds memory as ACM's does; decoding packet by packet, keeping nothing, would bound `check` without one.
 pub const MAX_SAMPLES: usize = 1 << 30;
 
