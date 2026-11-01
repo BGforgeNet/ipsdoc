@@ -18,6 +18,9 @@ Also writes and checks Fallout's lip-sync files.
 
 `ipsdoc --help` and `ipsdoc <command> --help` list every option.
 
+Every command exits 0 when all went well, 1 when a file could not be read, written or checked, and 2 when the command
+line asks for something it cannot do (an unknown option, a missing argument, options that exclude each other).
+
 #### info
 
 `ipsdoc info FILE...`: shows a file's headers, how it reads, and what in them is wrong.
