@@ -288,8 +288,8 @@ fn remove(v: &mut Vec<Shape>, i: usize, total: f64) {
     merge_same(v);
 }
 
-/// The shapes as a lip file: positions 2 x the interleaved sample index, the last at the sound's end; at least
-/// six markers.
+/// The shapes as a lip file: positions 2 x the interleaved sample index, the last at the sound's end; more than
+/// [`lip::FEW_MARKERS`] markers.
 fn to_lip(name: &str, audio: &Audio, shapes: &[Shape], last: i32) -> Lip {
     let channels = i64::from(audio.channels);
     let position = |t: f64| -> i32 {
@@ -305,7 +305,7 @@ fn to_lip(name: &str, audio: &Audio, shapes: &[Shape], last: i32) -> Lip {
             position: position(s.start),
         })
         .collect();
-    while markers.len() + 1 < 6 {
+    while markers.len() < lip::FEW_MARKERS {
         phonemes.push(0);
         markers.push(Marker {
             kind: 1,
