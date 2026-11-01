@@ -43,6 +43,24 @@ pub const fn position(sample: i64) -> i64 {
     2 * sample
 }
 
+/// A sound longer than a lip file's 32-bit positions reach: about 13 hours of mono speech.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("too long for a lip file")]
+pub struct TooLong;
+
+/// The position a lip file ends at for a decoded sound of `samples` interleaved samples.
+///
+/// # Errors
+///
+/// When the position does not fit a lip file's 32 bits.
+pub fn end(samples: usize) -> Result<i32, TooLong> {
+    i64::try_from(samples)
+        .ok()
+        .filter(|&s| s <= i64::from(i32::MAX))
+        .and_then(|s| i32::try_from(position(s)).ok())
+        .ok_or(TooLong)
+}
+
 /// A lip-sync file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lip {
@@ -591,6 +609,14 @@ mod tests {
                 have
             })
         );
+    }
+
+    #[test]
+    fn a_sound_ends_where_32_bit_positions_still_reach() {
+        let longest = (i32::MAX / 2) as usize;
+        assert_eq!(end(longest), Ok(i32::MAX - 1));
+        assert_eq!(end(longest + 1), Err(TooLong));
+        assert_eq!(end(usize::MAX), Err(TooLong));
     }
 
     #[test]

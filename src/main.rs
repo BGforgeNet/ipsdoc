@@ -1114,10 +1114,8 @@ fn lip_one(
     if tokens.is_none() {
         eprintln!("{}: no text for it; lip sync from the audio only", sound.display());
     }
-    // Positions are 32-bit: about 13 hours of mono speech.
-    i32::try_from(lip::position(audio.len() as i64))
-        .map_err(|_| fail(1, format!("{}: too long for a lip file", sound.display())))?;
-    let (l, source) = lipgen::generate(&name, &audio, tokens.as_deref(), &lipgen::Params::default());
+    let (l, source) = lipgen::generate(&name, &audio, tokens.as_deref(), &lipgen::Params::default())
+        .map_err(|e| fail(1, format!("{}: {e}", sound.display())))?;
     if tokens.is_some() && source == lipgen::Source::Sound {
         eprintln!(
             "{}: its text has more sounds than the speech has room for; lip sync from the audio only",
@@ -1138,8 +1136,7 @@ fn rescale_lip(path: &Path, sound: &Path) -> Result<(), Failure> {
     let audio = input::read(&read_file(sound)?, &ReadOptions::default())
         .map_err(|e| fail(1, format!("{}: {}", sound.display(), chain(&e))))?
         .audio;
-    let new_last = i32::try_from(lip::position(audio.len() as i64))
-        .map_err(|_| fail(1, format!("{}: too long for a lip file", sound.display())))?;
+    let new_last = lip::end(audio.len()).map_err(|e| fail(1, format!("{}: {e}", sound.display())))?;
     let old = l.last();
     l.rescale(new_last);
     replace_file(path, &l.to_bytes()).map_err(|e| fail(1, format!("{}: {e}", path.display())))?;
