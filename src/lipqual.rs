@@ -771,6 +771,41 @@ mod tests {
     use crate::lip::Marker;
     use crate::lipgen::{Params, generate};
 
+    /// docs/lip-sync.md quotes these limits; this keeps its copies equal to them.
+    #[test]
+    fn the_lip_sync_doc_quotes_these_limits() {
+        let doc = lip::lip_sync_doc();
+        let percent = |share: f64| (share * 100.0).round();
+        for quoted in [
+            format!("{} to {} ms late", (LATE_UNSEEN_FRAMES + 1) * 10, OFFSET_FRAMES * 10),
+            format!("{} to {} ms early", (EARLY_UNSEEN_FRAMES + 1) * 10, OFFSET_FRAMES * 10),
+            format!("(lines of {OFFSET_MIN_SECONDS} s or more)"),
+            format!(
+                "{} to {} ms off ({FAR_OFFSET_MIN_SECONDS} s or more)",
+                (OFFSET_FRAMES + 1) * 10,
+                MAX_FRAMES * 10
+            ),
+            format!("over {} times a second", MOVEMENT.1),
+            format!("over {} ms of unbroken speech", (HOLD_LIMIT * 1000.0).round()),
+            format!("under {} or over {} times as often", CLOSURES.0, CLOSURES.1),
+            format!("hold a shape up to {DRAWN_HOLD_LIMIT} s"),
+            format!("A directory of {SET_MIN} or more lip files"),
+            format!("below {SET_ALIGNMENT} "),
+            format!("below {SET_OPENNESS} "),
+            format!("above {}% ", percent(SET_SHUT)),
+            format!("above {}% ", percent(SET_OPEN_QUIET)),
+            format!("outside {} to {} ", SET_MOVEMENT.0, SET_MOVEMENT.1),
+            format!("outside {} to {} ", SET_CLOSURES.0, SET_CLOSURES.1),
+        ] {
+            assert!(doc.contains(&quoted), "docs/lip-sync.md does not say {quoted:?}");
+        }
+        // The doc puts these in words: "more than half", "under twice", "under a quarter", "once a second".
+        assert_eq!(
+            (SHUT_LIMIT, OPEN_QUIET_LIMIT, MOVEMENT.0, PLACED, DRAWN_MOVEMENT),
+            (0.5, 0.5, 2.0, 0.25, 1.0)
+        );
+    }
+
     /// Three seconds at 22050 Hz: bursts of a tone 80 to 250 ms long, 40 to 150 ms apart, after a quarter second of
     /// silence; irregular, so no offset lines the bursts up again.
     fn speech() -> Audio {

@@ -36,6 +36,8 @@ The model judges each 10 ms by its loudness and its spectrum (mel-frequency ceps
 `check`, `info` and `repair` know a lip file by content: version 2 and the `VOC` extension field every original file
 has.
 
+<!-- Each limit below is a constant in src/lipqual.rs or src/lip.rs; tests there keep this page equal to them. -->
+
 ### The file itself
 
 | Problem                                              | Reported as |

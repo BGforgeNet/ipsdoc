@@ -509,6 +509,15 @@ impl Lip {
     }
 }
 
+/// docs/lip-sync.md with its line breaks and runs of spaces as single spaces, so a quoted phrase matches across a wrap.
+#[cfg(test)]
+pub(crate) fn lip_sync_doc() -> String {
+    include_str!("../docs/lip-sync.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -609,6 +618,21 @@ mod tests {
                 have
             })
         );
+    }
+
+    /// docs/lip-sync.md quotes these limits; this keeps its copies equal to them.
+    #[test]
+    fn the_lip_sync_doc_quotes_these_limits() {
+        let doc = lip_sync_doc();
+        for quoted in [
+            format!("({PHONEME_COUNT} and up)"),
+            format!("| under {UNSEEN_MS} ms "),
+            format!("| up to {SEEN_MS} ms "),
+        ] {
+            assert!(doc.contains(&quoted), "docs/lip-sync.md does not say {quoted:?}");
+        }
+        // In words: "Five markers or fewer".
+        assert_eq!(FEW_MARKERS, 5);
     }
 
     #[test]
