@@ -8,6 +8,7 @@
   dialog.
 - Russian: bracketed noises (`(вздыхает)`) are noises, emphasis in capitals is read as a word, abbreviations are spelled
   out, `$` amounts are read in dollars. Drawn-out words ("Нууу") in every translation.
+- 32-bit Windows: a damaged lip file whose counts call for more than 4 GiB is reported as truncated; it stopped ipsdoc.
 
 ## 0.3.0
 

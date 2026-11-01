@@ -96,7 +96,7 @@ pub enum LipError {
     #[error("truncated: its counts need {needed} bytes, the file has {have}")]
     Truncated {
         /// Bytes the counts call for.
-        needed: usize,
+        needed: u64,
         /// Bytes present.
         have: usize,
     },
@@ -329,8 +329,9 @@ impl Lip {
             return Err(LipError::EmptyCounts { phonemes, markers });
         }
         let (n, m) = (phonemes as usize, markers as usize);
-        let needed = HEADER_LEN + n + 8 * m;
-        if bytes.len() < needed {
+        // In 64 bits: two counts of up to 2^31 overflow a 32-bit size.
+        let needed = (HEADER_LEN + n) as u64 + 8 * m as u64;
+        if (bytes.len() as u64) < needed {
             return Err(LipError::Truncated {
                 needed,
                 have: bytes.len(),
@@ -586,8 +587,22 @@ mod tests {
         assert_eq!(
             Lip::parse(&bytes[..have]),
             Err(LipError::Truncated {
-                needed: bytes.len(),
+                needed: bytes.len() as u64,
                 have
+            })
+        );
+    }
+
+    #[test]
+    fn counts_past_4_gib_are_truncated_on_every_target() {
+        // 2^29 markers need 2^32 bytes: a 32-bit size wraps that to 0.
+        let mut bytes = six().to_bytes();
+        bytes[28..32].copy_from_slice(&be(1 << 29));
+        assert_eq!(
+            Lip::parse(&bytes),
+            Err(LipError::Truncated {
+                needed: HEADER_LEN as u64 + 5 + (8 << 29),
+                have: bytes.len()
             })
         );
     }
