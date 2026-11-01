@@ -70,6 +70,14 @@ pub enum FetchError {
         #[source]
         source: ureq::Error,
     },
+    /// The download is longer than the pinned file; reading stops one byte past it.
+    #[error("{url}: more than the pinned {size} bytes")]
+    TooLong {
+        /// Where from.
+        url: String,
+        /// The pinned size.
+        size: u64,
+    },
     /// The download is not the pinned file.
     #[error("{url}: got {got_size} bytes with SHA-256 {got_sha256}, expected {size} bytes with {sha256}")]
     Mismatch {
@@ -162,7 +170,7 @@ fn download(remote: &Remote, progress: &mut dyn FnMut(Progress<'_>)) -> Result<V
         .into();
     let mut response = agent.get(remote.url).call().map_err(http)?;
     // One byte past the pin is enough to tell a wrong file; reading on would only spend memory.
-    let mut reader = response.body_mut().with_config().limit(remote.size + 1).reader();
+    let mut reader = response.body_mut().with_config().reader().take(remote.size + 1);
     let mut bytes = Vec::with_capacity(usize::try_from(remote.size).unwrap_or(0));
     let mut chunk = [0u8; 64 * 1024];
     loop {
@@ -175,6 +183,12 @@ fn download(remote: &Remote, progress: &mut dyn FnMut(Progress<'_>)) -> Result<V
         bytes.extend_from_slice(&chunk[..n]);
         progress(Progress::Read {
             done: bytes.len() as u64,
+            size: remote.size,
+        });
+    }
+    if bytes.len() as u64 > remote.size {
+        return Err(FetchError::TooLong {
+            url: remote.url.to_owned(),
             size: remote.size,
         });
     }
@@ -269,6 +283,60 @@ mod tests {
         assert!(matches!(got, Err(FetchError::Http { .. })), "{got:?}");
         // The damaged copy stays until a good one replaces it.
         assert_eq!(std::fs::read(d.0.join("abc.txt")).unwrap(), b"abd");
+    }
+
+    /// A server on a local port answering one request with `body`; its URL.
+    fn serve(body: &'static [u8]) -> &'static str {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/abc.txt", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8];
+            while !request.ends_with(b"\r\n\r\n") && s.read(&mut byte).unwrap() == 1 {
+                request.push(byte[0]);
+            }
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            s.write_all(head.as_bytes()).and_then(|()| s.write_all(body)).unwrap();
+        });
+        Box::leak(url.into_boxed_str())
+    }
+
+    #[test]
+    fn a_download_matching_its_pin_is_saved() {
+        let d = dir("download");
+        let remote = Remote {
+            url: serve(b"abc"),
+            ..ABC
+        };
+        assert_eq!(fetch(&remote, &d.0, &mut |_| {}).unwrap(), b"abc");
+        assert_eq!(std::fs::read(d.0.join("abc.txt")).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn a_download_longer_than_its_pin_is_refused_as_such() {
+        let d = dir("long");
+        let remote = Remote {
+            url: serve(b"abcd"),
+            ..ABC
+        };
+        let got = fetch(&remote, &d.0, &mut |_| {});
+        assert!(matches!(got, Err(FetchError::TooLong { size: 3, .. })), "{got:?}");
+        assert!(!d.0.join("abc.txt").exists());
+    }
+
+    #[test]
+    fn a_download_other_than_its_pin_is_refused() {
+        let d = dir("other");
+        let remote = Remote {
+            url: serve(b"abd"),
+            ..ABC
+        };
+        let got = fetch(&remote, &d.0, &mut |_| {});
+        assert!(matches!(got, Err(FetchError::Mismatch { got_size: 3, .. })), "{got:?}");
     }
 
     #[test]
