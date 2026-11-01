@@ -1,4 +1,5 @@
-//! English text to Fallout lip-sync phonemes.
+//! A line's text to Fallout lip-sync phonemes: English from the built-in dictionary and rules, other languages through
+//! [`espeak`].
 
 mod dict;
 pub mod espeak;
