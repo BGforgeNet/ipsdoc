@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - `lip`: a voice held 0.15 s or more in a pause between the text's words (a drawn-out vowel, a word the text lacks)
   moves the mouth; a breath does not. A word that runs on into a pause keeps its shape.

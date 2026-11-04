@@ -12,12 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-infinitier_acm_decoder = "=0.0.14"
-infinitier_datasource = "=0.0.14"
+infinitier_acm_decoder = "=0.0.16"
+infinitier_datasource = "=0.0.16"
 # The fixtures tool writes its WAVs through ipsdoc.
 ipsdoc = { path = ".." }
 
 [dev-dependencies]
 # The corpus tests read the manifest the corpus tool writes.
 corpus = { path = "../corpus" }
-infinitier_acm_encoder = "=0.0.14"
+infinitier_acm_encoder = "=0.0.16"

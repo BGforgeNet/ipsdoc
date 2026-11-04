@@ -57,7 +57,7 @@ ignore_without_reason = "warn"
 
 [package]
 name = "ipsdoc"
-version = "0.3.0"
+version = "0.4.0"
 description = "Reads, writes and repairs Interplay ACM, WAVC and other game sound files"
 edition.workspace = true
 rust-version.workspace = true
@@ -87,7 +87,7 @@ encoding_rs = "=0.8.42"
 espeak-ng = { version = "=0.2.0", default-features = false }
 hound = "=3.5.1"
 miniz_oxide.workspace = true
-realfft = "=3.5.0"
+realfft = "=3.5.1"
 # SHA-256 of a downloaded pronouncing dictionary; already in the build as rustls's cryptography.
 ring = "=0.17.14"
 rubato = "=5.0.1"
