@@ -6,6 +6,6 @@ pub mod decode;
 pub mod encode;
 pub mod header;
 
-pub use decode::{DecodeError, Decoded, Overflow, Stats, decode, decode_with};
+pub use decode::{BlockReader, DecodeError, Decoded, Overflow, Stats, decode, decode_with};
 pub use encode::{EncodeError, encode};
 pub use header::{Header, HeaderError};

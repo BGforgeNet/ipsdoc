@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `interplay-acm`: ACM encoding and decoding and WAVC headers as a library with no dependencies. Block decoding starts
+  playback before a whole stream is decoded and can rewind without allocating.
+
 ## 0.4.0
 
 - `lip`: a voice held 0.15 s or more in a pause between the text's words (a drawn-out vowel, a word the text lacks)

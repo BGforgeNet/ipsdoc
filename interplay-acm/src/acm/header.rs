@@ -19,24 +19,33 @@ pub struct Header {
 }
 
 /// Why bytes are not an ACM header.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderError {
     /// Fewer than [`Header::LEN`] bytes.
-    #[error("{len} bytes, shorter than the 14-byte ACM header")]
     TooShort {
         /// Bytes available.
         len: usize,
     },
     /// The first four bytes are not [`MAGIC`].
-    #[error("magic {found:02x?}, not an ACM stream")]
     BadMagic {
         /// The bytes found.
         found: [u8; 4],
     },
     /// A block of zero rows holds nothing, so the stream cannot be decoded.
-    #[error("zero rows per block")]
     ZeroRows,
 }
+
+impl std::fmt::Display for HeaderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooShort { len } => write!(f, "{len} bytes, shorter than the 14-byte ACM header"),
+            Self::BadMagic { found } => write!(f, "magic {found:02x?}, not an ACM stream"),
+            Self::ZeroRows => f.write_str("zero rows per block"),
+        }
+    }
+}
+
+impl std::error::Error for HeaderError {}
 
 impl Header {
     /// Header length in bytes.

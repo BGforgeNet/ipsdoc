@@ -31,13 +31,11 @@ pub struct Stats {
 
 /// Why a stream cannot be decoded. `block` counts from 0; `bit` is the offset from the start of the input of the
 /// column's filler index.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
     /// The header is unreadable.
-    #[error("bad header")]
-    Header(#[from] HeaderError),
+    Header(HeaderError),
     /// Filler indices 1, 2, 25, 28 and 30 are undefined.
-    #[error("block {block}, bit {bit}: invalid filler index {index}")]
     InvalidFiller {
         /// Block number.
         block: u64,
@@ -47,7 +45,6 @@ pub enum DecodeError {
         index: u32,
     },
     /// A value index outside the `-(1 << pwr) .. (1 << pwr)` range the block's table defines.
-    #[error("block {block}, bit {bit}: filler {filler} reads table entry {index}, outside pwr {pwr}")]
     OutsideTable {
         /// Block number.
         block: u64,
@@ -61,7 +58,6 @@ pub enum DecodeError {
         pwr: u32,
     },
     /// A packed-group code beyond the filler's table (27 for filler 19, 125 for 22, 121 for 29).
-    #[error("block {block}, bit {bit}: filler {filler} has undefined code {code}")]
     InvalidCode {
         /// Block number.
         block: u64,
@@ -74,14 +70,12 @@ pub enum DecodeError {
     },
     /// A block larger than [`MAX_BLOCK_LEN`]: checked before decoding, as the block buffer is sized from the header
     /// alone (the input may end inside the block, which then reads as zeros).
-    #[error("blocks of {len} samples; at most {max} are read", max = MAX_BLOCK_LEN)]
     BlockTooLarge {
         /// Samples per block, as the header states.
         len: usize,
     },
     /// The header's sample count needs more blocks than the input could hold, each block taking at least 20 bits
     /// plus 5 per column: checked before decoding.
-    #[error("the header needs {blocks} blocks; the input holds at most {fit}")]
     TooManyBlocks {
         /// Blocks the header needs.
         blocks: u64,
@@ -90,7 +84,6 @@ pub enum DecodeError {
     },
     /// The header's sample count is more than [`MAX_SAMPLES_PER_BIT`] times the input's bits: checked before
     /// decoding, so a corrupt header cannot drive a huge sample buffer.
-    #[error("the header claims {samples} samples; {bits} bits of input hold at most {}", bits * MAX_SAMPLES_PER_BIT)]
     TooManySamples {
         /// Samples the header claims.
         samples: u64,
@@ -98,13 +91,70 @@ pub enum DecodeError {
         bits: u64,
     },
     /// The input ends before a block the header's sample count needs begins.
-    #[error("stream ends before block {block} of {blocks}")]
     Truncated {
         /// The first missing block.
         block: u64,
         /// Blocks the header needs.
         blocks: u64,
     },
+}
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Header(_) => f.write_str("bad header"),
+            Self::InvalidFiller { block, bit, index } => {
+                write!(f, "block {block}, bit {bit}: invalid filler index {index}")
+            }
+            Self::OutsideTable {
+                block,
+                bit,
+                filler,
+                index,
+                pwr,
+            } => write!(
+                f,
+                "block {block}, bit {bit}: filler {filler} reads table entry {index}, outside pwr {pwr}"
+            ),
+            Self::InvalidCode {
+                block,
+                bit,
+                filler,
+                code,
+            } => write!(f, "block {block}, bit {bit}: filler {filler} has undefined code {code}"),
+            Self::BlockTooLarge { len } => write!(f, "blocks of {len} samples; at most {MAX_BLOCK_LEN} are read"),
+            Self::TooManyBlocks { blocks, fit } => {
+                write!(f, "the header needs {blocks} blocks; the input holds at most {fit}")
+            }
+            Self::TooManySamples { samples, bits } => write!(
+                f,
+                "the header claims {samples} samples; {bits} bits of input hold at most {}",
+                bits * MAX_SAMPLES_PER_BIT
+            ),
+            Self::Truncated { block, blocks } => write!(f, "stream ends before block {block} of {blocks}"),
+        }
+    }
+}
+
+impl std::error::Error for DecodeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Header(error) => Some(error),
+            Self::InvalidFiller { .. }
+            | Self::OutsideTable { .. }
+            | Self::InvalidCode { .. }
+            | Self::BlockTooLarge { .. }
+            | Self::TooManyBlocks { .. }
+            | Self::TooManySamples { .. }
+            | Self::Truncated { .. } => None,
+        }
+    }
+}
+
+impl From<HeaderError> for DecodeError {
+    fn from(error: HeaderError) -> Self {
+        Self::Header(error)
+    }
 }
 
 /// What to do with a sample beyond 16 bits, which lossy encoders produce now and then on loud material.
@@ -142,55 +192,190 @@ pub fn decode(acm: &[u8]) -> Result<Decoded, DecodeError> {
 ///
 /// As [`decode`].
 pub fn decode_with(acm: &[u8], overflow: Overflow) -> Result<Decoded, DecodeError> {
-    let header = Header::parse(acm)?;
-    let body = &acm[Header::LEN..];
-    let total_bits = body.len() as u64 * 8;
-    let mut r = BitReader::new(body);
-    let mut stats = Stats::default();
-    let (levels, cols, rows) = (u32::from(header.levels), header.cols(), usize::from(header.rows));
-    let block_len = header.block_len();
-    if block_len > MAX_BLOCK_LEN {
-        return Err(DecodeError::BlockTooLarge { len: block_len });
-    }
-    let total = header.samples as usize;
-    let blocks = total.div_ceil(block_len) as u64;
-    let fit = total_bits.div_ceil(20 + 5 * cols as u64);
-    if blocks > fit {
-        return Err(DecodeError::TooManyBlocks { blocks, fit });
-    }
-    if u64::from(header.samples) > total_bits * MAX_SAMPLES_PER_BIT {
-        return Err(DecodeError::TooManySamples {
-            samples: header.samples.into(),
-            bits: total_bits,
-        });
-    }
-    let mut samples = Vec::with_capacity(total);
-    let mut block = vec![0i32; block_len];
-    let mut state = vec![0i32; 2 * (cols - 1)];
-    for b in 0..blocks {
-        if r.position() >= total_bits {
-            return Err(DecodeError::Truncated { block: b, blocks });
+    let mut reader = BlockReader::new(acm, overflow)?;
+    let mut samples = vec![0; reader.samples_left()];
+    let mut pos = 0;
+    // Even after a short read, ask again so a saved block error is returned.
+    loop {
+        let n = reader.read(&mut samples[pos..])?;
+        if n == 0 {
+            break;
         }
-        let raw = read_block(&mut r, &mut block, levels, cols, rows, &mut stats).map_err(|e| e.at(b))?;
-        if !raw {
-            transform(&mut block, levels, rows, &mut state);
+        pos += n;
+    }
+    Ok(Decoded {
+        header: reader.header,
+        samples,
+        stats: reader.stats,
+    })
+}
+
+/// A decoder over borrowed or owned ACM bytes, with bounded block and transform buffers.
+///
+/// Construction validates the header and resource limits and allocates the scratch buffers. [`Self::read`]
+/// and [`Self::rewind`] allocate nothing. The input must keep returning the same bytes from `AsRef`.
+/// For WAVC, borrow the slice returned by [`crate::wavc::acm_of`] without copying the payload.
+#[derive(Debug)]
+pub struct BlockReader<B> {
+    input: B,
+    header: Header,
+    overflow: Overflow,
+    stats: Stats,
+    block: Vec<i32>,
+    state: Vec<i32>,
+    bit: u64,
+    next_block: u64,
+    cursor: usize,
+    available: usize,
+    left: usize,
+    error: Option<DecodeError>,
+}
+
+impl<B: AsRef<[u8]>> BlockReader<B> {
+    /// Validates a bare ACM stream and prepares to read its first sample.
+    ///
+    /// # Errors
+    ///
+    /// The same header, block size, block count and sample bound errors as [`decode_with`], before decoding.
+    pub fn new(input: B, overflow: Overflow) -> Result<Self, DecodeError> {
+        let bytes = input.as_ref();
+        let header = Header::parse(bytes)?;
+        let total_bits = (bytes.len() - Header::LEN) as u64 * 8;
+        let block_len = header.block_len();
+        if block_len > MAX_BLOCK_LEN {
+            return Err(DecodeError::BlockTooLarge { len: block_len });
         }
-        let take = block_len.min(total - samples.len());
-        for &v in &block[..take] {
-            let v = v >> levels;
-            let fits = i16::try_from(v);
-            if fits.is_err() {
-                stats.overflowed += 1;
-            }
-            samples.push(match (fits, overflow) {
-                (Ok(s), _) => s,
-                (Err(_), Overflow::Clamp) => v.clamp(i16::MIN.into(), i16::MAX.into()) as i16,
-                (Err(_), Overflow::Wrap) => v as i16,
+        let total = header.samples as usize;
+        let blocks = total.div_ceil(block_len) as u64;
+        let fit = total_bits.div_ceil(20 + 5 * header.cols() as u64);
+        if blocks > fit {
+            return Err(DecodeError::TooManyBlocks { blocks, fit });
+        }
+        if u64::from(header.samples) > total_bits * MAX_SAMPLES_PER_BIT {
+            return Err(DecodeError::TooManySamples {
+                samples: header.samples.into(),
+                bits: total_bits,
             });
         }
+        Ok(Self {
+            input,
+            header,
+            overflow,
+            stats: Stats::default(),
+            block: vec![0; block_len],
+            state: vec![0; 2 * (header.cols() - 1)],
+            bit: 0,
+            next_block: 0,
+            cursor: 0,
+            available: 0,
+            left: total,
+            error: None,
+        })
     }
-    stats.overrun_bits = r.overrun();
-    Ok(Decoded { header, samples, stats })
+
+    /// The header as stored, without channel or rate inference.
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
+    /// Samples not yet returned, all channels together, including samples beyond damage.
+    pub fn samples_left(&self) -> usize {
+        self.left
+    }
+
+    /// Fillers and overrun bits of blocks read so far, and overflows among samples returned so far.
+    /// Includes filler indices consumed before an error in a damaged block.
+    pub fn stats(&self) -> &Stats {
+        &self.stats
+    }
+
+    /// Returns to the first sample, clearing statistics, errors and transform history without allocation.
+    pub fn rewind(&mut self) {
+        self.stats = Stats::default();
+        self.state.fill(0);
+        self.bit = 0;
+        self.next_block = 0;
+        self.cursor = 0;
+        self.available = 0;
+        self.left = self.header.samples as usize;
+        self.error = None;
+    }
+
+    /// Fills `out` with interleaved samples, returning the number written; zero at end or for an empty slice.
+    /// Does not require frame-aligned slices. Leaves the unwritten tail unchanged.
+    ///
+    /// # Errors
+    ///
+    /// A damaged block returns the same error as [`decode_with`]. If this call already wrote samples, it
+    /// returns their count first and saves the error for the next nonempty read. Errors repeat until rewind.
+    pub fn read(&mut self, out: &mut [i16]) -> Result<usize, DecodeError> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        if let Some(error) = &self.error {
+            return Err(error.clone());
+        }
+        let mut written = 0;
+        while written < out.len() && self.left > 0 {
+            if self.cursor == self.available
+                && let Err(error) = self.load_block()
+            {
+                self.error = Some(error.clone());
+                return if written == 0 { Err(error) } else { Ok(written) };
+            }
+            let take = (self.available - self.cursor).min(out.len() - written);
+            for (sample, &value) in out[written..written + take]
+                .iter_mut()
+                .zip(&self.block[self.cursor..self.cursor + take])
+            {
+                let value = value >> self.header.levels;
+                let fits = i16::try_from(value);
+                if fits.is_err() {
+                    self.stats.overflowed += 1;
+                }
+                *sample = match (fits, self.overflow) {
+                    (Ok(s), _) => s,
+                    (Err(_), Overflow::Clamp) => value.clamp(i16::MIN.into(), i16::MAX.into()) as i16,
+                    (Err(_), Overflow::Wrap) => value as i16,
+                };
+            }
+            self.cursor += take;
+            self.left -= take;
+            written += take;
+        }
+        Ok(written)
+    }
+
+    fn load_block(&mut self) -> Result<(), DecodeError> {
+        let body = &self.input.as_ref()[Header::LEN..];
+        if self.bit >= body.len() as u64 * 8 {
+            return Err(DecodeError::Truncated {
+                block: self.next_block,
+                blocks: (self.header.samples as usize).div_ceil(self.block.len()) as u64,
+            });
+        }
+        let mut r = BitReader::at(body, self.bit);
+        let levels = u32::from(self.header.levels);
+        let rows = usize::from(self.header.rows);
+        let result = read_block(
+            &mut r,
+            &mut self.block,
+            levels,
+            self.header.cols(),
+            rows,
+            &mut self.stats,
+        );
+        self.bit = r.position();
+        self.stats.overrun_bits = r.overrun();
+        let raw = result.map_err(|e| e.at(self.next_block))?;
+        if !raw {
+            transform(&mut self.block, levels, rows, &mut self.state);
+        }
+        self.next_block += 1;
+        self.cursor = 0;
+        self.available = self.block.len().min(self.left);
+        Ok(())
+    }
 }
 
 /// A column error before the block number is known.
@@ -468,6 +653,163 @@ fn stage(block: &mut [i32], width: usize, height: usize, state: &mut [i32]) {
 mod tests {
     use super::*;
     use crate::acm::bitwriter::BitWriter;
+
+    #[test]
+    fn block_reads_and_rewind_match_whole_decode() {
+        let samples: Vec<i16> = (0..2011).map(|n| (n * 179) as i16).collect();
+        for channels in [1, 2] {
+            let lossless = crate::acm::encode(&samples, channels, 22050).unwrap();
+            let mut lossy = stream(2, 3, 35, |w| {
+                for _ in 0..3 {
+                    block_start(w, 3, 65535);
+                    for c in 0..4 {
+                        w.put(4, 5);
+                        for row in 0..3 {
+                            w.put((c + row) % 16, 4);
+                        }
+                    }
+                }
+            });
+            lossy[8..10].copy_from_slice(&channels.to_le_bytes());
+            for bytes in [
+                lossless,
+                lossy,
+                overflow_stream(),
+                crate::acm::encode(&[], channels, 22050).unwrap(),
+            ] {
+                for overflow in [Overflow::Clamp, Overflow::Wrap] {
+                    let expected = decode_with(&bytes, overflow).unwrap();
+                    let block = expected.header.block_len();
+                    for size in [1, 17, block - 1, block + 1, bytes.len() * 16 + 1] {
+                        let mut reader =
+                            BlockReader::new(std::sync::Arc::<[u8]>::from(bytes.clone()), overflow).unwrap();
+                        assert_eq!(reader.header(), &expected.header);
+                        assert_eq!(reader.samples_left(), expected.samples.len());
+                        let mut out = vec![123; size];
+                        assert_eq!(reader.read(&mut []).unwrap(), 0);
+                        let n = reader.read(&mut out).unwrap();
+                        assert_eq!(&out[..n], &expected.samples[..n]);
+                        assert_eq!(reader.samples_left(), expected.samples.len() - n);
+                        reader.rewind();
+                        assert_eq!(reader.samples_left(), expected.samples.len());
+                        assert_eq!(reader.stats(), &Stats::default());
+                        let mut got = Vec::new();
+                        loop {
+                            let n = reader.read(&mut out).unwrap();
+                            if n == 0 {
+                                break;
+                            }
+                            got.extend_from_slice(&out[..n]);
+                        }
+                        assert_eq!(got, expected.samples);
+                        assert_eq!(reader.stats(), &expected.stats);
+                        assert_eq!(reader.read(&mut out).unwrap(), 0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn block_errors_follow_all_preceding_samples_and_repeat_until_rewind() {
+        let cases = [
+            (
+                1,
+                0,
+                0,
+                DecodeError::InvalidFiller {
+                    block: 1,
+                    bit: 164,
+                    index: 1,
+                },
+            ),
+            (
+                18,
+                3,
+                2,
+                DecodeError::OutsideTable {
+                    block: 1,
+                    bit: 164,
+                    filler: 18,
+                    index: 1,
+                    pwr: 0,
+                },
+            ),
+            (
+                19,
+                27,
+                5,
+                DecodeError::InvalidCode {
+                    block: 1,
+                    bit: 164,
+                    filler: 19,
+                    code: 27,
+                },
+            ),
+        ];
+        let mut bad: Vec<(Vec<u8>, DecodeError)> = cases
+            .into_iter()
+            .map(|(filler, code, bits, error)| {
+                (
+                    stream(0, 1, 2, |w| {
+                        byte_aligned_block(w, 65);
+                        block_start(w, 0, 1);
+                        w.put(filler, 5);
+                        w.put(code, bits);
+                    }),
+                    error,
+                )
+            })
+            .collect();
+        bad.push((
+            stream(0, 1, 2, |w| byte_aligned_block(w, 65)),
+            DecodeError::Truncated { block: 1, blocks: 2 },
+        ));
+        for (bytes, error) in bad {
+            assert_eq!(decode(&bytes), Err(error.clone()));
+            for size in [1, 17] {
+                let mut reader = BlockReader::new(&bytes, Overflow::Clamp).unwrap();
+                let mut out = vec![123; size];
+                for _ in 0..2 {
+                    assert_eq!(reader.read(&mut out), Ok(1));
+                    assert_eq!(out[0], 1);
+                    assert_eq!(reader.samples_left(), 1);
+                    assert_eq!(reader.read(&mut out), Err(error.clone()));
+                    assert_eq!(reader.read(&mut out), Err(error.clone()));
+                    reader.rewind();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn block_construction_has_the_same_preflight_errors() {
+        let cases = [
+            (vec![0x97], DecodeError::Header(HeaderError::TooShort { len: 1 })),
+            (
+                header_over(15, 4095, 1, 1),
+                DecodeError::BlockTooLarge { len: 134_184_960 },
+            ),
+            (
+                header_over(8, 16, u32::MAX, 4),
+                DecodeError::TooManyBlocks {
+                    blocks: 1_048_576,
+                    fit: 1,
+                },
+            ),
+            (
+                header_over(4, 4095, u32::MAX, 820_000),
+                DecodeError::TooManySamples {
+                    samples: u64::from(u32::MAX),
+                    bits: 6_560_000,
+                },
+            ),
+        ];
+        for (bytes, error) in cases {
+            assert_eq!(BlockReader::new(&bytes, Overflow::Clamp).unwrap_err(), error);
+            assert_eq!(decode(&bytes).unwrap_err(), error);
+        }
+    }
 
     /// A mono 22050 Hz stream: the header, then whatever `body` writes.
     fn stream(levels: u8, rows: u16, samples: u32, body: impl FnOnce(&mut BitWriter)) -> Vec<u8> {

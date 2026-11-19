@@ -17,15 +17,24 @@ use super::header::Header;
 pub const ROWS: u16 = 256;
 
 /// Why samples cannot be encoded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
     /// The header's sample count is 32-bit.
-    #[error("{samples} samples, more than an ACM header can count")]
     TooLong {
         /// Samples given.
         samples: usize,
     },
 }
+
+impl std::fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLong { samples } => write!(f, "{samples} samples, more than an ACM header can count"),
+        }
+    }
+}
+
+impl std::error::Error for EncodeError {}
 
 /// Where codes go: the output, or a counter that prices them.
 trait Sink {

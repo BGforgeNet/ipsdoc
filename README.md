@@ -160,6 +160,7 @@ myn1003a.lip: last marker 327380 -> 654760
 - [What ipsdoc reads and writes, per format](docs/formats.md)
 - [What it does about the files' quirks](docs/quirks.md)
 - [How lip files are written and checked](docs/lip-sync.md)
+- [Using the ACM codec as a library](docs/library.md)
 
 ### Installing
 

@@ -480,13 +480,8 @@ mod tests {
     #[test]
     fn an_overflow_is_noted() {
         // A level-1 stream whose output overflows: see the decoder's tests.
-        let mut w = crate::acm::bitwriter::BitWriter::default();
-        w.put(15, 4);
-        w.put(1, 16);
-        for v in [32767, -32768i32] {
-            w.put(16, 5);
-            w.put((v + 32768) as u32, 16);
-        }
+        // pwr 15, val 1, two linear columns (filler 16), coefficients 32767 and -32768.
+        let packed = 15u64 | (1 << 4) | (16 << 20) | (65535 << 25) | (16 << 41);
         let mut b = acm::Header {
             samples: 2,
             channels: 1,
@@ -496,7 +491,7 @@ mod tests {
         }
         .to_bytes()
         .to_vec();
-        b.extend(w.finish());
+        b.extend_from_slice(&packed.to_le_bytes());
         let l = read(&b, &ReadOptions::default()).unwrap();
         assert_eq!(l.audio.to_i16(), [16384, 32767]);
         assert!(l.notes.contains(&Note::Overflowed { samples: 1 }));

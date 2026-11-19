@@ -8,8 +8,13 @@ pub(crate) struct BitReader<'a> {
 }
 
 impl<'a> BitReader<'a> {
+    #[cfg(test)]
     pub(crate) fn new(data: &'a [u8]) -> Self {
         BitReader { data, pos: 0 }
+    }
+
+    pub(crate) fn at(data: &'a [u8], pos: u64) -> Self {
+        BitReader { data, pos }
     }
 
     /// The next `bits` bits (at most 24), zeros where the input has ended.

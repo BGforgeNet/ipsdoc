@@ -29,22 +29,19 @@ pub struct Header {
 }
 
 /// Why bytes are not a usable WAVC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WavcError {
     /// Fewer than [`Header::LEN`] bytes.
-    #[error("{len} bytes, shorter than the 28-byte WAVC header")]
     TooShort {
         /// Bytes available.
         len: usize,
     },
     /// The first eight bytes are not [`MAGIC`].
-    #[error("magic {found:?}, not WAVC V1.0")]
     BadMagic {
         /// The bytes found.
         found: [u8; 8],
     },
     /// The ACM offset points at or past the end of the file.
-    #[error("ACM offset {offset} is outside the {len}-byte file")]
     AcmOutside {
         /// The stated offset.
         offset: u32,
@@ -52,6 +49,18 @@ pub enum WavcError {
         len: usize,
     },
 }
+
+impl std::fmt::Display for WavcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooShort { len } => write!(f, "{len} bytes, shorter than the 28-byte WAVC header"),
+            Self::BadMagic { found } => write!(f, "magic {found:?}, not WAVC V1.0"),
+            Self::AcmOutside { offset, len } => write!(f, "ACM offset {offset} is outside the {len}-byte file"),
+        }
+    }
+}
+
+impl std::error::Error for WavcError {}
 
 impl Header {
     /// Header length in bytes.
@@ -195,6 +204,18 @@ mod tests {
         let inner = acm_bytes(100, 1, 22050, &[1, 2, 3]);
         let b = wavc_bytes(1, 22050, 0, &inner, 100);
         assert_eq!(acm_of(&b).unwrap(), inner.as_slice());
+    }
+
+    #[test]
+    fn block_reader_borrows_the_payload_without_a_copy() {
+        let inner = acm::encode(&[1, -2, 3, -4], 2, 22050).unwrap();
+        let bytes = wrap(&inner).unwrap();
+        let payload = acm_of(&bytes).unwrap();
+        assert_eq!(payload.as_ptr(), bytes[Header::LEN..].as_ptr());
+        let mut reader = acm::BlockReader::new(payload, acm::Overflow::Clamp).unwrap();
+        let mut out = [0; 4];
+        assert_eq!(reader.read(&mut out).unwrap(), 4);
+        assert_eq!(out, [1, -2, 3, -4]);
     }
 
     #[test]

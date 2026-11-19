@@ -1,0 +1,12 @@
+[package]
+name = "interplay-acm"
+version = "0.4.0"
+description = "Interplay ACM codec and WAVC container, without dependencies"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

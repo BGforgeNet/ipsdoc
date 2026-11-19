@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "corpus", "oracles"]
+members = [".", "corpus", "oracles", "interplay-acm"]
 # oracles' tests need the reference decoders that oracles/build.sh builds; plain cargo commands leave it out, and its
 # gate names it (`cargo test -p oracles`).
 default-members = ["."]
@@ -80,6 +80,7 @@ panic = "abort"
 strip = true
 
 [dependencies]
+interplay-acm = { path = "interplay-acm" }
 clap = { version = "=4.6.7", features = ["derive"] }
 # Message files of the translations other than cp1252 (cp1250, cp1251, cp1258).
 encoding_rs = "=0.8.42"

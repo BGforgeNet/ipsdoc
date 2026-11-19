@@ -19,7 +19,7 @@
 //!
 //! The binaries print through [`print`](mod@print), which survives a closed pipe.
 
-pub mod acm;
+pub use interplay_acm::{acm, wavc};
 pub mod analysis;
 pub mod detect;
 pub mod fetch;
@@ -38,4 +38,3 @@ pub mod repair;
 pub mod speech;
 #[cfg(test)]
 mod testaudio;
-pub mod wavc;
